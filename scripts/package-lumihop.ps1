@@ -3,7 +3,7 @@ param([string]$Qt = 'C:\Qt\6.11.3\msvc2022_64')
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path $PSScriptRoot
-$build = "$root\build\build-x64-release"
+$build = "$root\build\package-build"
 $package = "$root\build\package"
 $zip = "$root\build\LumiHop-x64.zip"
 
@@ -11,7 +11,9 @@ $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.e
 $vs = & $vswhere -latest -property installationPath
 $crt = & $vswhere -latest -find 'VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT' | Select-Object -Last 1
 
-New-Item -ItemType Directory -Force $build | Out-Null
+# Always from scratch, or files that weren't recompiled would keep the old version number
+if (Test-Path $build) { Remove-Item $build -Recurse -Force }
+New-Item -ItemType Directory $build | Out-Null
 # A batch file, because each line has to see the variables that the one before it set
 $steps = "$build\package-build.bat"
 @"

@@ -462,6 +462,23 @@ void configureSignalHandlers()
 
 #endif
 
+// LumiHop is based on Moonlight. On the first start it takes over Moonlight's settings, so that
+// paired PCs stay paired. It works on a copy, because Moonlight's uninstaller deletes the original.
+static void copyMoonlightSettings()
+{
+    QSettings settings;
+    if (!settings.allKeys().isEmpty()) {
+        return;
+    }
+
+    QSettings moonlight("Moonlight Game Streaming Project", "Moonlight");
+    moonlight.setFallbacksEnabled(false);
+    const QStringList keys = moonlight.allKeys();
+    for (const QString& key : keys) {
+        settings.setValue(key, moonlight.value(key));
+    }
+}
+
 int main(int argc, char *argv[])
 {
     SDL_SetMainReady();
@@ -472,11 +489,8 @@ int main(int argc, char *argv[])
     // Set these here to allow us to use the default QSettings constructor.
     // These also ensure that our cache directory is named correctly. As such,
     // it is critical that these be called before Path::initialize().
-    // LumiHop is based on Moonlight. It uses the same place for its settings,
-    // so that PCs which were paired with Moonlight keep working.
-    QCoreApplication::setOrganizationName("Moonlight Game Streaming Project");
-    QCoreApplication::setOrganizationDomain("moonlight-stream.com");
-    QCoreApplication::setApplicationName("Moonlight");
+    QCoreApplication::setOrganizationName("LumiHop");
+    QCoreApplication::setApplicationName("LumiHop");
 
     if (QFile(QDir::currentPath() + "/portable.dat").exists()) {
         QSettings::setDefaultFormat(QSettings::IniFormat);
@@ -489,6 +503,8 @@ int main(int argc, char *argv[])
     else {
         // Initialize paths for standard installation
         Path::initialize(false);
+
+        copyMoonlightSettings();
     }
 
     // Override the default QML cache directory with the one we chose

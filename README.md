@@ -21,7 +21,7 @@ Run this in PowerShell. It needs no administrator rights.
 irm https://raw.githubusercontent.com/mdrumanbadsha35-a11y/lumihop/master/install.ps1 | iex
 ```
 
-LumiHop uses the same settings as Moonlight, so PCs that you paired there stay paired. You can also download the ZIP file from the [releases](https://github.com/mdrumanbadsha35-a11y/lumihop/releases).
+On its first start, LumiHop copies the settings of Moonlight, so PCs that you paired there stay paired. Start LumiHop once **before** you uninstall Moonlight, because its uninstaller deletes its settings. You can also download the ZIP file from the [releases](https://github.com/mdrumanbadsha35-a11y/lumihop/releases).
 
 ## Credits and license
 
