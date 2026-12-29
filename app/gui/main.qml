@@ -286,6 +286,32 @@ ApplicationWindow {
         }
     }
 
+    function installUpdate()
+    {
+        if (AutoUpdateChecker.canInstall) {
+            AutoUpdateChecker.install()
+        }
+        else if (SystemProperties.hasBrowser) {
+            // Only install.ps1 puts LumiHop where it can replace itself
+            Qt.openUrlExternally(AutoUpdateChecker.page)
+        }
+    }
+
+    Connections {
+        target: AutoUpdateChecker
+        function onStateChanged() {
+            if (AutoUpdateChecker.state === AutoUpdateChecker.InstallFailed) {
+                ToolTip.show(qsTr("LumiHop wasn't updated.") + " " + AutoUpdateChecker.error, 6000)
+            }
+        }
+    }
+
+    Timer {
+        interval: 800
+        running: AutoUpdateChecker.justUpdated
+        onTriggered: ToolTip.show(qsTr("LumiHop is now version %1").arg(SystemProperties.versionString), 4000)
+    }
+
     // Goes from one stream directly to the next. This must be done here and not in StreamSegue,
     // because whatever that creates is destroyed together with it.
     function replaceStream(properties)
@@ -431,38 +457,28 @@ ApplicationWindow {
                 }
             }
 
-            NavigableToolButton {
-                property string browserUrl: ""
-
+            PcButton {
                 id: updateButton
+                primary: true
+                // Also when it failed, so that another click tries again
+                visible: AutoUpdateChecker.version !== "" && AutoUpdateChecker.state >= AutoUpdateChecker.Available
+                enabled: AutoUpdateChecker.state === AutoUpdateChecker.Available || AutoUpdateChecker.state === AutoUpdateChecker.InstallFailed
+                Layout.rightMargin: 6
 
-                iconSource: "qrc:/res/update.svg"
+                text: AutoUpdateChecker.state === AutoUpdateChecker.Downloading ? qsTr("Downloading %1%").arg(AutoUpdateChecker.progress)
+                    : AutoUpdateChecker.state === AutoUpdateChecker.Installing ? qsTr("Restarting")
+                    : AutoUpdateChecker.state === AutoUpdateChecker.InstallFailed ? qsTr("Try the update again")
+                    : qsTr("Update to %1").arg(AutoUpdateChecker.version)
 
-                ToolTip.delay: 1000
-                ToolTip.timeout: 3000
-                ToolTip.visible: hovered || visible
+                ToolTip.delay: 600
+                ToolTip.visible: hovered && enabled
+                ToolTip.text: AutoUpdateChecker.state === AutoUpdateChecker.InstallFailed ? AutoUpdateChecker.error
+                            : AutoUpdateChecker.canInstall ? qsTr("Installs it and restarts LumiHop")
+                            : qsTr("Opens the download page")
 
-                // Invisible until we get a callback notifying us that
-                // an update is available
-                visible: false
+                onClicked: window.installUpdate()
 
-                onClicked: {
-                    if (SystemProperties.hasBrowser) {
-                        Qt.openUrlExternally(browserUrl);
-                    }
-                }
-
-                function updateAvailable(version, url)
-                {
-                    ToolTip.text = qsTr("LumiHop %1 is available. Click to see it.").arg(version)
-                    updateButton.browserUrl = url
-                    updateButton.visible = true
-                }
-
-                Component.onCompleted: {
-                    AutoUpdateChecker.onUpdateAvailable.connect(updateAvailable)
-                    AutoUpdateChecker.start()
-                }
+                Component.onCompleted: AutoUpdateChecker.start()
 
                 Keys.onDownPressed: {
                     stackView.currentItem.forceActiveFocus(Qt.TabFocus)

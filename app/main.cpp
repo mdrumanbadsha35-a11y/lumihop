@@ -485,6 +485,8 @@ int main(int argc, char *argv[])
 {
     SDL_SetMainReady();
 
+    AutoUpdateChecker::prepareProcess();
+
     // See StreamWorker
     const bool isStreamWorker = argc == 2 && strcmp(argv[1], "--stream-worker") == 0;
 

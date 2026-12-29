@@ -7,6 +7,7 @@ import StreamingPreferences 1.0
 import ComputerManager 1.0
 import SdlGamepadKeyNavigation 1.0
 import SystemProperties 1.0
+import AutoUpdateChecker 1.0
 
 FocusScope {
     id: settingsPage
@@ -1328,6 +1329,47 @@ FocusScope {
 
                 SettingHeading {
                     text: qsTr("LumiHop itself")
+                }
+
+                SettingRow {
+                    title: qsTr("Updates")
+                    hint: {
+                        switch (AutoUpdateChecker.state) {
+                        case AutoUpdateChecker.Checking:
+                            return qsTr("Looking for a new version")
+                        case AutoUpdateChecker.UpToDate:
+                            return qsTr("Version %1 is the newest.").arg(SystemProperties.versionString)
+                        case AutoUpdateChecker.CheckFailed:
+                            return qsTr("Couldn't reach GitHub. Check your internet connection.")
+                        case AutoUpdateChecker.Available:
+                            return qsTr("Version %1 is available. You have %2.").arg(AutoUpdateChecker.version).arg(SystemProperties.versionString)
+                        case AutoUpdateChecker.Downloading:
+                            return qsTr("Downloading %1%").arg(AutoUpdateChecker.progress)
+                        case AutoUpdateChecker.Installing:
+                            return qsTr("LumiHop restarts in a moment.")
+                        case AutoUpdateChecker.InstallFailed:
+                            return qsTr("LumiHop wasn't updated.") + " " + AutoUpdateChecker.error
+                        default:
+                            return qsTr("You have version %1.").arg(SystemProperties.versionString)
+                        }
+                    }
+
+                    PcButton {
+                        readonly property bool found: AutoUpdateChecker.version !== "" && AutoUpdateChecker.state >= AutoUpdateChecker.Available
+                        enabled: AutoUpdateChecker.state !== AutoUpdateChecker.Checking
+                                 && AutoUpdateChecker.state !== AutoUpdateChecker.Downloading
+                                 && AutoUpdateChecker.state !== AutoUpdateChecker.Installing
+                        opacity: enabled ? 1 : 0.5
+                        text: found ? qsTr("Update and restart") : qsTr("Check for updates")
+                        onClicked: found ? window.installUpdate() : AutoUpdateChecker.check()
+                    }
+                }
+
+                SettingSwitch {
+                    title: qsTr("Get test versions")
+                    hint: qsTr("New features sooner, but less tested.")
+                    value: AutoUpdateChecker.testVersions
+                    onChanged: function(on) { AutoUpdateChecker.testVersions = on }
                 }
 
                 SettingRow {
