@@ -1,7 +1,9 @@
 QT += core quick network quickcontrols2 svg
 CONFIG += c++17
 
-unix:!macx {
+win32 {
+    TARGET = LumiHop
+} else:unix:!macx {
     TARGET = moonlight
 } else {
     # On macOS, this is the name displayed in the global menu bar
@@ -565,9 +567,9 @@ unix:!macx: {
 }
 win32 {
     RC_ICONS = moonlight.ico
-    QMAKE_TARGET_COMPANY = Moonlight Game Streaming Project
-    QMAKE_TARGET_DESCRIPTION = Moonlight Game Streaming Client
-    QMAKE_TARGET_PRODUCT = Moonlight
+    QMAKE_TARGET_COMPANY = LumiHop
+    QMAKE_TARGET_DESCRIPTION = LumiHop
+    QMAKE_TARGET_PRODUCT = LumiHop
 
     CONFIG -= embed_manifest_exe
     QMAKE_LFLAGS += /MANIFEST:embed /MANIFESTINPUT:$${PWD}/Moonlight.exe.manifest

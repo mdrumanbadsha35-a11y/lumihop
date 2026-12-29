@@ -32,7 +32,7 @@ static id<MTLDevice> getVulkanMetalDevice(pl_vulkan vulkan)
 
 MetalVulkanTextureFactory::MetalVulkanTextureFactory(pl_vulkan vulkan) :
     m_Vulkan(vulkan)
-{
+{ @autoreleasepool {
     id<MTLDevice> device = getVulkanMetalDevice(vulkan);
     if (!device) {
         return;
@@ -57,10 +57,10 @@ MetalVulkanTextureFactory::MetalVulkanTextureFactory(pl_vulkan vulkan) :
                      "CVMetalTextureCacheCreate() failed: %d",
                      err);
     }
-}
+}}
 
 MetalVulkanTextureFactory::~MetalVulkanTextureFactory()
-{
+{ @autoreleasepool {
     if (!m_PendingTextures.empty()) {
         // Wait for in-flight GPU work to finish before releasing CVMetalTextureRefs
         pl_gpu_finish(m_Vulkan->gpu);
@@ -75,7 +75,7 @@ MetalVulkanTextureFactory::~MetalVulkanTextureFactory()
     if (m_TextureCache) {
         CFRelease((CVMetalTextureCacheRef)m_TextureCache);
     }
-}
+}}
 
 void MetalVulkanTextureFactory::releaseCompletedTextures()
 {
@@ -93,7 +93,7 @@ void MetalVulkanTextureFactory::releaseCompletedTextures()
 }
 
 bool MetalVulkanTextureFactory::mapVideoToolboxToPlacebo(const AVFrame *frame, pl_frame* mappedFrame)
-{
+{ @autoreleasepool {
     SDL_assert(frame->format == AV_PIX_FMT_VIDEOTOOLBOX);
 
     if (!m_TextureCache) {
@@ -136,6 +136,9 @@ bool MetalVulkanTextureFactory::mapVideoToolboxToPlacebo(const AVFrame *frame, p
         case kCVPixelFormatType_444YpCbCr8BiPlanarFullRange:
             fmt = (i == 0) ? MTLPixelFormatR8Unorm : MTLPixelFormatRG8Unorm;
             texParams.format = pl_find_named_fmt(m_Vulkan->gpu, (i == 0) ? "r8" : "rg8");
+            mappedFrame->repr.bits.sample_depth = 8;
+            mappedFrame->repr.bits.color_depth = 8;
+            mappedFrame->repr.bits.bit_shift = 0;
             break;
 
         case kCVPixelFormatType_420YpCbCr10BiPlanarFullRange:
@@ -144,6 +147,9 @@ bool MetalVulkanTextureFactory::mapVideoToolboxToPlacebo(const AVFrame *frame, p
         case kCVPixelFormatType_444YpCbCr10BiPlanarVideoRange:
             fmt = (i == 0) ? MTLPixelFormatR16Unorm : MTLPixelFormatRG16Unorm;
             texParams.format = pl_find_named_fmt(m_Vulkan->gpu, (i == 0) ? "r16" : "rg16");
+            mappedFrame->repr.bits.sample_depth = 16;
+            mappedFrame->repr.bits.color_depth = 10;
+            mappedFrame->repr.bits.bit_shift = 6;
             break;
 
         default:
@@ -192,10 +198,10 @@ bool MetalVulkanTextureFactory::mapVideoToolboxToPlacebo(const AVFrame *frame, p
     }
 
     return true;
-}
+}}
 
 void MetalVulkanTextureFactory::unmapVideoToolboxFromPlacebo(pl_frame* mappedFrame)
-{
+{ @autoreleasepool {
     for (int i = 0; i < mappedFrame->num_planes; i++) {
         if (mappedFrame->planes[i].texture) {
             m_PendingTextures.push_back(mappedFrame->planes[i].texture);
@@ -206,4 +212,4 @@ void MetalVulkanTextureFactory::unmapVideoToolboxFromPlacebo(pl_frame* mappedFra
 
     // Defer releasing CVMetalTextureRefs until the GPU is no longer referencing them
     releaseCompletedTextures();
-}
+}}

@@ -19,8 +19,6 @@ private slots:
     void handleUpdateCheckRequestFinished(QNetworkReply* reply);
 
 private:
-    QString getPlatform();
-
     QVersionNumber m_CurrentVersion;
     QNetworkAccessManager* m_Nam;
 };

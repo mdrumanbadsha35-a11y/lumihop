@@ -1288,13 +1288,13 @@ FocusScope {
 
                 SettingSwitch {
                     title: qsTr("Check for blocked connections")
-                    hint: qsTr("Tells you when a network stops Moonlight from connecting.")
+                    hint: qsTr("Tells you when a network stops LumiHop from connecting.")
                     value: StreamingPreferences.detectNetworkBlocking
                     onChanged: function(on) { StreamingPreferences.detectNetworkBlocking = on }
                 }
 
                 SettingHeading {
-                    text: qsTr("Moonlight itself")
+                    text: qsTr("LumiHop itself")
                 }
 
                 SettingRow {
@@ -1456,7 +1456,7 @@ FocusScope {
                             if (StreamingPreferences.language !== new_language) {
                                 StreamingPreferences.language = languageListModel.get(currentIndex).val
                                 if (!StreamingPreferences.retranslate()) {
-                                    ToolTip.show(qsTr("You must restart Moonlight for this change to take effect"), 5000)
+                                    ToolTip.show(qsTr("You must restart LumiHop for this change to take effect"), 5000)
                                 }
                                 else {
                                     // Force the back operation to pop any AppView pages that exist.
@@ -1472,7 +1472,7 @@ FocusScope {
                 }
 
                 SettingRow {
-                    title: qsTr("Open Moonlight as")
+                    title: qsTr("Open LumiHop as")
                     visible: SystemProperties.hasDesktopEnvironment
 
                     AutoResizingComboBox {

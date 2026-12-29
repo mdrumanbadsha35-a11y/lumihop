@@ -1,44 +1,33 @@
-# Moonlight PC
+# LumiHop
 
-[Moonlight PC](https://moonlight-stream.org) is an open source PC client for NVIDIA GameStream and [Sunshine](https://github.com/LizardByte/Sunshine).
+LumiHop shows and controls your other Windows PCs. It is a modified version of [Moonlight PC](https://github.com/moonlight-stream/moonlight-qt) and works with [Sunshine](https://github.com/SunshineStream/Sunshine), or with [LumiHop Host](https://github.com/mdrumanbadsha35-a11y/lumihop-host) if you want to share the clipboard.
 
-Moonlight also has mobile versions for [Android](https://github.com/moonlight-stream/moonlight-android) and [iOS](https://github.com/moonlight-stream/moonlight-ios).
+This is not an official Moonlight release, and the Moonlight project doesn't support it. Please report problems [here](https://github.com/mdrumanbadsha35-a11y/lumihop/issues) and not to them.
 
-You can follow development on our [Discord server](https://moonlight-stream.org/discord) and help translate Moonlight into your language on [Weblate](https://hosted.weblate.org/projects/moonlight/moonlight-qt/).
+## What is different from Moonlight
 
- [![Build](https://img.shields.io/github/actions/workflow/status/moonlight-stream/moonlight-qt/build.yml?branch=master)](https://github.com/moonlight-stream/moonlight-qt/actions/workflows/build.yml?query=branch%3Amaster)
- [![Downloads](https://img.shields.io/github/downloads/moonlight-stream/moonlight-qt/total)](https://github.com/moonlight-stream/moonlight-qt/releases)
- [![Translation Status](https://hosted.weblate.org/widgets/moonlight/-/moonlight-qt/svg-badge.svg)](https://hosted.weblate.org/projects/moonlight/moonlight-qt/)
+- **Shared clipboard:** text that you copy on one PC can be pasted on the other. Text that a password manager marks as private is not sent. Needs LumiHop Host on the other PC.
+- **Home screen:** every PC is shown with its last picture, and one click opens its desktop.
+- **Stream menu:** Ctrl+Alt+Shift+Space opens a menu to switch PCs, turn the clipboard on or off, change quality, or leave.
+- **Settings** in six groups with plain names.
 
-## Features
- - Hardware accelerated video decoding on Windows, Mac, and Linux
- - H.264, HEVC, and AV1 codec support (AV1 requires Sunshine and a supported host GPU)
- - YUV 4:4:4 support (Sunshine only)
- - HDR streaming support
- - 7.1 surround sound audio support
- - 10-point multitouch support (Sunshine only)
- - Gamepad support with force feedback and motion controls for up to 16 players
- - Support for both pointer capture (for games) and direct mouse control (for remote desktop)
- - Support for passing system-wide keyboard shortcuts like Alt+Tab to the host
- 
-## Downloads
-- [Windows, macOS, and Steam Link](https://github.com/moonlight-stream/moonlight-qt/releases)
-- [Snap (for Ubuntu-based Linux distros)](https://snapcraft.io/moonlight)
-- [Flatpak (for other Linux distros)](https://flathub.org/apps/details/com.moonlight_stream.Moonlight)
-- [AppImage](https://github.com/moonlight-stream/moonlight-qt/releases)
-- [Raspberry Pi 4 and 5](https://github.com/moonlight-stream/moonlight-docs/wiki/Installing-Moonlight-Qt-on-Raspberry-Pi-4)
-- [Generic ARM 32-bit and 64-bit Debian packages](https://github.com/moonlight-stream/moonlight-docs/wiki/Installing-Moonlight-Qt-on-ARM%E2%80%90based-Single-Board-Computers) (not for Raspberry Pi)
-- [Experimental RISC-V Debian packages](https://github.com/moonlight-stream/moonlight-docs/wiki/Installing-Moonlight-Qt-on-RISC%E2%80%90V-Single-Board-Computers)
-- [NVIDIA Jetson and Nintendo Switch (Ubuntu L4T)](https://github.com/moonlight-stream/moonlight-docs/wiki/Installing-Moonlight-Qt-on-Linux4Tegra-(L4T)-Ubuntu)
+Only Windows is built and tested. The code for other systems is still there, but without the shared clipboard and the stream menu.
 
-### Nightly Builds
-- [Downloads](https://nightly.link/moonlight-stream/moonlight-qt/workflows/build/master)
+## Install or update
 
-#### Special Thanks
+Run this in PowerShell. It needs no administrator rights.
 
-[![Hosted By: Cloudsmith](https://img.shields.io/badge/OSS%20hosting%20by-cloudsmith-blue?logo=cloudsmith&style=flat-square)](https://cloudsmith.com)
+```powershell
+irm https://raw.githubusercontent.com/mdrumanbadsha35-a11y/lumihop/master/install.ps1 | iex
+```
 
-Hosting for Moonlight's Debian and L4T package repositories is graciously provided for free by [Cloudsmith](https://cloudsmith.com).
+LumiHop uses the same settings as Moonlight, so PCs that you paired there stay paired. You can also download the ZIP file from the [releases](https://github.com/mdrumanbadsha35-a11y/lumihop/releases).
+
+## Credits and license
+
+Nearly all of the work is by the [Moonlight contributors](https://github.com/moonlight-stream/moonlight-qt/graphs/contributors). LumiHop is licensed under the [GPL v3](LICENSE), like Moonlight.
+
+To make a release package, run `scripts\package-lumihop.ps1`. The rest of this page is from Moonlight.
 
 ## Building
 

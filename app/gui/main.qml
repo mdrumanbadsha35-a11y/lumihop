@@ -331,8 +331,8 @@ ApplicationWindow {
 
             NavigableToolButton {
                 id: discordButton
-                visible: SystemProperties.hasBrowser &&
-                         stackView.currentItem instanceof SettingsView
+                // This is the community of the official Moonlight, which doesn't support LumiHop
+                visible: false
 
                 iconSource: "qrc:/res/discord.svg"
 
@@ -399,7 +399,7 @@ ApplicationWindow {
 
                 function updateAvailable(version, url)
                 {
-                    ToolTip.text = qsTr("Update available for Moonlight: Version %1").arg(version)
+                    ToolTip.text = qsTr("LumiHop %1 is available. Click to see it.").arg(version)
                     updateButton.browserUrl = url
                     updateButton.visible = true
                 }
