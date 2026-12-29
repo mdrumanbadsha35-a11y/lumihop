@@ -12,8 +12,17 @@ $vs = & $vswhere -latest -property installationPath
 $crt = & $vswhere -latest -find 'VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT' | Select-Object -Last 1
 
 New-Item -ItemType Directory -Force $build | Out-Null
-$steps = "call `"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 >nul 2>&1 && set `"PATH=$Qt\bin;%PATH%`" && set CL=/MP4 && cd /d `"$build`" && qmake `"$root\moonlight-qt.pro`" >qmake.log 2>&1 && nmake /nologo release >build.log 2>&1"
-cmd /c $steps
+# A batch file, because each line has to see the variables that the one before it set
+$steps = "$build\package-build.bat"
+@"
+@call "$vs\VC\Auxiliary\Build\vcvarsall.bat" x64 >nul 2>&1 || exit /b 1
+@set "PATH=$Qt\bin;%PATH%"
+@set CL=/MP4
+@cd /d "$build" || exit /b 1
+@qmake "$root\moonlight-qt.pro" >qmake.log 2>&1 || exit /b 1
+@nmake /nologo release >build.log 2>&1
+"@ | Set-Content $steps -Encoding Ascii
+cmd /c "`"$steps`""
 if ($LASTEXITCODE -ne 0) { throw "The build failed. See $build\build.log" }
 
 if (Test-Path $package) { Remove-Item $package -Recurse -Force }
