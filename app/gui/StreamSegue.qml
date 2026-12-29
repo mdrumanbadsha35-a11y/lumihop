@@ -202,7 +202,7 @@ Item {
             // which causes re-entrant event loop livelocks with libdecor-gtk.
             stageSpinner.visible = true
 
-            // Don't wait unless we have toasts to display
+            // Never wait for the toasts. They stay readable while we connect.
             startSessionTimer.interval = 0
 
             // Display the toasts together in a vertical centered arrangement
@@ -220,12 +220,9 @@ Item {
 
                 // Offset the next toast below the previous one
                 yOffset = toast.y + toast.padding + toast.height
-
-                // Allow an extra 500 ms for the tooltip's fade-out animation to finish
-                startSessionTimer.interval = toast.timeout + 500;
             }
 
-            // Start the timer to wait for toasts (or start the session immediately)
+            // Let the UI draw once before the session takes over this thread
             startSessionTimer.start()
         }
 

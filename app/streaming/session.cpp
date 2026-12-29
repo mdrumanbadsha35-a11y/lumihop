@@ -895,10 +895,6 @@ bool Session::validateLaunch(SDL_Window* testWindow)
         return false;
     }
 
-    if (m_Preferences->absoluteMouseMode && (!m_App.isAppCollectorGame || !isNvidiaServerSoftware)) {
-        emitLaunchWarning(tr("Your selection to enable remote desktop mouse mode may cause problems in games."));
-    }
-
     int hostFormats = mapServerCodecModesToVideoFormats(serverCodecModeSupport);
     if (maxLumaPixelsHEVC == 0) {
         hostFormats &= ~VIDEO_FORMAT_MASK_H265;
