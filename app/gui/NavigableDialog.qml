@@ -14,6 +14,7 @@ Dialog {
 
     Overlay.modal: Rectangle {
         color: "#c0101a24"
+        Behavior on opacity { NumberAnimation { duration: Theme.steady } }
     }
 
     modal: true

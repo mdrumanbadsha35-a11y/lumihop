@@ -54,6 +54,16 @@ Flickable {
         return place === 0 ? heroIndex : (place <= heroIndex ? place - 1 : place)
     }
 
+    function placeY(place) {
+        if (place === 0) {
+            return 28
+        }
+        if (place <= sideCount) {
+            return 28 + (place - 1) * (sideTileHeight + gap / 2)
+        }
+        return 28 + heroHeight + gap + Math.floor((place - 1 - sideCount) / columns) * (tileHeight + gap)
+    }
+
     function focusPlace(place, reason) {
         if (place < 0) {
             // Above the first PC is the toolbar
@@ -62,18 +72,42 @@ Flickable {
         else if (place < count) {
             var item = screens.itemAt(indexAt(place))
             item.forceActiveFocus(reason === undefined ? Qt.TabFocusReason : reason)
-            if (item.y < contentY) {
-                contentY = Math.max(0, item.y - 28)
+            // Where it is going to be, because it may be moving
+            var top = placeY(place)
+            var bottom = top + (place === 0 ? heroHeight : place <= sideCount ? sideTileHeight : tileHeight)
+            if (top < contentY) {
+                scroll.to(top - 28)
             }
-            else if (item.y + item.height > contentY + height) {
-                contentY = item.y + item.height - height + 28
+            else if (bottom > contentY + height) {
+                scroll.to(bottom - height + 28)
             }
         }
     }
 
+    // PCs only move when their order changes, and not with the size of the window
+    property bool arranging: false
+
+    function updateOrder() {
+        var index = computerModel.getMostRecentIndex()
+        if (index !== heroIndex) {
+            // Nobody saw the old order if the window was hidden
+            if (window.visible) {
+                arranging = true
+                arrangingTimer.restart()
+            }
+            heroIndex = index
+        }
+    }
+
+    Timer {
+        id: arrangingTimer
+        interval: Theme.slow + 50
+        onTriggered: arranging = false
+    }
+
     function updateScreens() {
         computerModel.refresh()
-        heroIndex = computerModel.getMostRecentIndex()
+        updateOrder()
     }
 
     onActiveFocusChanged: {
@@ -110,7 +144,7 @@ Flickable {
     Connections {
         target: computerModel
         function onModelReset() { heroIndex = computerModel.getMostRecentIndex() }
-        function onRowsRemoved() { heroIndex = computerModel.getMostRecentIndex() }
+        function onRowsRemoved() { updateOrder() }
     }
 
     function pairingComplete(error)
@@ -158,7 +192,7 @@ Flickable {
     }
 
     // Opens the PC's desktop, or whatever is already running there
-    function openPc(index, uuid, name)
+    function openPc(index, uuid, name, screen)
     {
         if (pcView.StackView.status !== StackView.Active) {
             return
@@ -171,7 +205,17 @@ Flickable {
         }
 
         if (StreamHost.available) {
-            stackView.push("qrc:/gui/StreamHostSegue.qml", {"computerUuid": uuid, "name": name})
+            var origin = screen.screenItem.mapToItem(null, 0, 0)
+            stackView.growing = true
+            stackView.push("qrc:/gui/StreamHostSegue.qml", {
+                               "computerUuid": uuid,
+                               "name": name,
+                               "origin": Qt.rect(origin.x, origin.y, screen.screenItem.width, screen.screenItem.height),
+                               "picture": screen.pictureSource,
+                               "number": screen.number,
+                               "color": screen.screenColor
+                           })
+            stackView.growing = false
             return
         }
 
@@ -264,10 +308,14 @@ Flickable {
             x: place === 0 ? pcView.startX
                            : tile < 0 ? pcView.startX + pcView.heroWidth + pcView.gap
                                       : pcView.margin + (tile % pcView.columns) * (pcView.tileWidth + pcView.gap)
-            y: place === 0 ? 28
-                           : tile < 0 ? 28 + (place - 1) * (pcView.sideTileHeight + pcView.gap / 2)
-                                      : 28 + pcView.heroHeight + pcView.gap + Math.floor(tile / pcView.columns) * (pcView.tileHeight + pcView.gap)
+            y: pcView.placeY(place)
             width: place === 0 ? pcView.heroWidth : tile < 0 ? pcView.sideTileWidth : pcView.tileWidth
+            // The one that becomes big passes in front of the others
+            z: big ? 1 : 0
+
+            Behavior on x { enabled: pcView.arranging; NumberAnimation { duration: Theme.slow; easing.type: Easing.InOutCubic } }
+            Behavior on y { enabled: pcView.arranging; NumberAnimation { duration: Theme.slow; easing.type: Easing.InOutCubic } }
+            Behavior on width { enabled: pcView.arranging; NumberAnimation { duration: Theme.slow; easing.type: Easing.InOutCubic } }
 
             onMoveFocus: function(step) { pcView.focusPlace(place + step) }
 
@@ -278,7 +326,7 @@ Flickable {
                     errorDialog.open()
                 }
                 else if (model.paired) {
-                    pcView.openPc(index, model.uuid, model.name)
+                    pcView.openPc(index, model.uuid, model.name, this)
                 }
                 else {
                     pcView.startPairing(index)
@@ -436,4 +484,8 @@ Flickable {
     }
 
     ScrollBar.vertical: ScrollBar {}
+    SmoothScroll {
+        id: scroll
+        view: pcView
+    }
 }

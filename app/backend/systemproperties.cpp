@@ -46,6 +46,15 @@ SystemProperties::SystemProperties()
     isRunningXWayland = isRunningWayland && QGuiApplication::platformName() == "xcb";
     usesMaterial3Theme = QLibraryInfo::version() >= QVersionNumber(6, 5, 0);
 
+    animationsEnabled = true;
+#ifdef Q_OS_WIN32
+    // "Animation effects" in the accessibility settings
+    BOOL enabled = TRUE;
+    if (SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0)) {
+        animationsEnabled = enabled;
+    }
+#endif
+
 #ifdef Q_OS_DARWIN
     isDarwin = true;
 #else

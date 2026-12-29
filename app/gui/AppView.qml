@@ -78,6 +78,12 @@ CenteredGridView {
         // Dim the app if it's hidden
         opacity: model.hidden ? 0.4 : 1.0
 
+        scale: down ? 0.97 : 1
+        Behavior on scale {
+            enabled: !down
+            NumberAnimation { duration: Theme.steady; easing.type: Easing.OutBack; easing.overshoot: 2.5 }
+        }
+
         Image {
             // Nearly all of Nvidia's official box art does not match the dimensions of placeholder
             // images, however the one known exception is Overcooked. Therefore, we only execute
@@ -392,4 +398,5 @@ CenteredGridView {
     }
 
     ScrollBar.vertical: ScrollBar {}
+    SmoothScroll { view: appGrid }
 }

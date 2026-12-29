@@ -10,7 +10,10 @@ ComboBox {
     property int desiredWidth : leftPadding + textWidth + indicator.width + rightPadding
     property int maximumWidth : 320
 
-    implicitWidth: desiredWidth < maximumWidth ? desiredWidth : maximumWidth
+    // Set this if measuring the texts would take too long
+    property int knownWidth : 0
+
+    implicitWidth: knownWidth > 0 ? knownWidth : desiredWidth < maximumWidth ? desiredWidth : maximumWidth
 
     TextMetrics {
         id: popupMetrics
@@ -21,6 +24,10 @@ ComboBox {
     }
 
     function recalculateWidth() {
+        if (knownWidth > 0) {
+            return
+        }
+
         textMetrics.font = font
         popupMetrics.font = popup.font
         textWidth = 0

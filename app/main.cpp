@@ -711,7 +711,15 @@ int main(int argc, char *argv[])
     //
     // NB: Windows defaults to the "windows" non-threaded render loop on
     // Qt 5 and the threaded render loop on Qt 6.
+    //
+    // This doesn't apply if streams run in processes of their own, which is
+    // the case unless a command was given. The threaded renderer keeps pace with
+    // the display, so scrolling and animations are smooth.
+#ifdef Q_OS_WIN32
+    qputenv("QSG_RENDER_LOOP", argc == 1 ? "threaded" : "basic");
+#else
     qputenv("QSG_RENDER_LOOP", "basic");
+#endif
 #endif
 
 #if defined(Q_OS_DARWIN) && defined(QT_DEBUG) && !defined(HAVE_LIBPLACEBO_VULKAN)

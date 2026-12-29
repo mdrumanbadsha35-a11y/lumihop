@@ -1,6 +1,8 @@
 pragma Singleton
 import QtQuick 2.9
 
+import SystemProperties 1.0
+
 QtObject {
     readonly property color ink: "#1d2b38"
     readonly property color deck: "#283a4a"
@@ -12,7 +14,14 @@ QtObject {
     // Only for the main action and for what has the focus
     readonly property color moon: "#f3d582"
     readonly property color moonHover: "#ffe59d"
+    readonly property color moonDown: "#d9b95f"
     readonly property color moonText: "#3a2d06"
+
+    // Durations. Reactions to the mouse must feel immediate, so only their end is animated.
+    readonly property bool motion: SystemProperties.animationsEnabled
+    readonly property int quick: motion ? 110 : 0
+    readonly property int steady: motion ? 190 : 0
+    readonly property int slow: motion ? 320 : 0
 
     readonly property string font: Qt.fontFamilies().indexOf("Bahnschrift") >= 0 ? "Bahnschrift" : Qt.application.font.family
 

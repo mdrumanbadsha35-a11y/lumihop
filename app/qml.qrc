@@ -5,6 +5,7 @@
         <file>gui/PcScreen.qml</file>
         <file>gui/PcButton.qml</file>
         <file>gui/Theme.qml</file>
+        <file>gui/SmoothScroll.qml</file>
         <file>gui/qmldir</file>
         <file>gui/AppView.qml</file>
         <file>gui/SettingsView.qml</file>

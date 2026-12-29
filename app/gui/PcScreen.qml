@@ -1,5 +1,5 @@
-import QtQuick 2.9
-import QtQuick.Controls 2.2
+import QtQuick
+import QtQuick.Controls
 
 // One PC on the home screen, drawn as a screen that shows its last picture
 FocusScope {
@@ -20,6 +20,11 @@ FocusScope {
     signal detailsRequested()
 
     property bool waking: false
+    // What grows into the window when this PC is opened
+    readonly property Item screenItem: screen
+    readonly property url pictureSource: picture.visible ? picture.source : ""
+    readonly property color screenColor: face.color
+
     readonly property bool canWake: !model.online && !model.statusUnknown && model.wakeable
 
     height: screen.height + (big ? 72 : 56)
@@ -85,6 +90,12 @@ FocusScope {
         width: parent.width
         height: Math.round(width * 9 / 16)
 
+        scale: down ? 0.98 : 1
+        Behavior on scale {
+            enabled: !screen.down
+            NumberAnimation { duration: Theme.steady; easing.type: Easing.OutBack; easing.overshoot: 2.5 }
+        }
+
         Accessible.name: model.name + ", " + pc.statusText()
 
         onClicked: pc.open()
@@ -100,7 +111,9 @@ FocusScope {
         Keys.onDeletePressed: pc.removeRequested()
 
         background: Rectangle {
+            id: face
             radius: 4
+            Behavior on color { ColorAnimation { duration: Theme.slow } }
             color: model.online && picture.visible ? "black"
                  : model.online ? Theme.screens[(pc.number - 1) % Theme.screens.length] : Theme.deck
 
@@ -109,8 +122,11 @@ FocusScope {
                 anchors.fill: parent
                 source: model.picture
                 asynchronous: true
+                // Keeps the old picture until the new one is there
+                retainWhileLoading: true
                 fillMode: Image.PreserveAspectCrop
                 opacity: model.online ? 1 : 0.25
+                Behavior on opacity { NumberAnimation { duration: Theme.slow } }
                 visible: status === Image.Ready
             }
 
@@ -128,8 +144,10 @@ FocusScope {
                 anchors.fill: parent
                 radius: 4
                 color: "transparent"
-                border.width: screen.visualFocus ? 3 : screen.hovered ? 2 : 0
+                border.width: screen.visualFocus ? 3 : 2
                 border.color: Theme.moon
+                opacity: screen.visualFocus || screen.hovered || screen.down ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: Theme.quick } }
             }
 
             BusyIndicator {

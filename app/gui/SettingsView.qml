@@ -21,8 +21,14 @@ FocusScope {
     readonly property bool narrow: width < 760
 
     function showGroup(index) {
+        if (index === group) {
+            return
+        }
+        groupChange.direction = index > group ? 1 : -1
+        // Running first, because the marker only moves for a change of the group
+        groupChange.restart()
         group = index
-        page.contentY = 0
+        scroll.jump(0)
     }
 
     StackView.onActivated: {
@@ -47,6 +53,30 @@ FocusScope {
         // Also save preferences on destruction, since we won't get a
         // deactivating callback if the user just closes Moonlight
         StreamingPreferences.save()
+    }
+
+    // The new group comes from the side where its name is
+    ParallelAnimation {
+        id: groupChange
+        property int direction: 1
+        NumberAnimation { target: groupPages; property: "opacity"; from: 0; to: 1; duration: Theme.steady; easing.type: Easing.OutCubic }
+        NumberAnimation { target: groupShift; property: "y"; from: 22 * groupChange.direction; to: 0; duration: Theme.steady; easing.type: Easing.OutCubic }
+    }
+
+    // Marks the current group, and moves to the next one
+    Rectangle {
+        readonly property Item place: groupButtons.count > settingsPage.group ? groupButtons.itemAt(settingsPage.group) : null
+
+        x: groupList.x + (place ? place.x : 0)
+        y: groupList.y + (place ? place.y : 0)
+        width: place ? place.width : 0
+        height: place ? place.height : 0
+        radius: 4
+        color: Theme.deck
+
+        Behavior on x { enabled: groupChange.running; NumberAnimation { duration: Theme.steady; easing.type: Easing.OutCubic } }
+        Behavior on y { enabled: groupChange.running; NumberAnimation { duration: Theme.steady; easing.type: Easing.OutCubic } }
+        Behavior on width { enabled: groupChange.running; NumberAnimation { duration: Theme.steady; easing.type: Easing.OutCubic } }
     }
 
     Flow {
@@ -77,7 +107,12 @@ FocusScope {
 
                 background: Rectangle {
                     radius: 4
-                    color: groupButton.current ? Theme.deck : groupButton.hovered ? Theme.deckHover : "transparent"
+                    color: groupButton.down ? Theme.deckHover : Theme.deck
+                    opacity: groupButton.down ? 1 : groupButton.hovered && !groupButton.current ? 0.6 : groupButton.visualFocus ? 1 : 0
+                    Behavior on opacity {
+                        enabled: !groupButton.down
+                        NumberAnimation { duration: Theme.quick }
+                    }
                     border.width: groupButton.visualFocus ? 2 : 0
                     border.color: Theme.moon
                 }
@@ -87,7 +122,8 @@ FocusScope {
                     text: groupButton.text
                     leftPadding: 14
                     rightPadding: 14
-                    color: groupButton.current ? Theme.mist : Theme.dim
+                    color: groupButton.current || groupButton.down ? Theme.mist : Theme.dim
+                    Behavior on color { ColorAnimation { duration: Theme.quick } }
                     font.family: Theme.font
                     font.pixelSize: 16
                     verticalAlignment: Text.AlignVCenter
@@ -110,9 +146,9 @@ FocusScope {
 
         ScrollBar.vertical: ScrollBar {}
 
-        NumberAnimation on contentY {
-            id: autoScrollAnimation
-            duration: 100
+        SmoothScroll {
+            id: scroll
+            view: page
         }
 
         function isChildOfFlickable(item) {
@@ -141,14 +177,10 @@ FocusScope {
             var scrollMargin = height > 100 ? 50 : 0
 
             if (pos.y - scrollMargin < contentY) {
-                autoScrollAnimation.from = contentY
-                autoScrollAnimation.to = Math.max(pos.y - scrollMargin, 0)
-                autoScrollAnimation.start()
+                scroll.to(pos.y - scrollMargin)
             }
             else if (pos.y + item.height + scrollMargin > contentY + height) {
-                autoScrollAnimation.from = contentY
-                autoScrollAnimation.to = Math.max(0, Math.min(pos.y + item.height + scrollMargin - height, contentHeight - height))
-                autoScrollAnimation.start()
+                scroll.to(pos.y + item.height + scrollMargin - height)
             }
         }
 
@@ -158,6 +190,7 @@ FocusScope {
         Column {
             id: groupPages
             width: Math.min(page.width - 24, 720)
+            transform: Translate { id: groupShift }
 
             // Picture
             Column {
@@ -1317,6 +1350,8 @@ FocusScope {
                         }
 
                         id: languageComboBox
+                        // Measuring names in 30 scripts loads a font for each, which froze this page for half a second
+                        knownWidth: 240
                         textRole: "text"
                         model: ListModel {
                             id: languageListModel

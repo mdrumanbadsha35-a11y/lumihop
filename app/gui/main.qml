@@ -110,6 +110,42 @@ ApplicationWindow {
         anchors.fill: parent
         focus: true
 
+        // The page for a connection grows by itself, out of the PC that was opened
+        property bool growing: false
+
+        // Pages come from the right, and leave to there again. The distance is
+        // short, because the direction is all that this needs to tell.
+        pushEnter: Transition {
+            SequentialAnimation {
+                PropertyAction { property: "opacity"; value: stackView.growing ? 1 : 0 }
+                PropertyAction { property: "x"; value: stackView.growing ? 0 : 48 }
+                // The previous page goes first, so that their texts don't mix
+                PauseAnimation { duration: Theme.quick / 2 }
+                ParallelAnimation {
+                    NumberAnimation { property: "opacity"; to: 1; duration: Theme.steady; easing.type: Easing.OutCubic }
+                    NumberAnimation { property: "x"; to: 0; duration: Theme.steady; easing.type: Easing.OutCubic }
+                }
+            }
+        }
+        pushExit: Transition {
+            NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.quick * 0.7 }
+        }
+        popEnter: Transition {
+            SequentialAnimation {
+                PropertyAction { property: "opacity"; value: 0 }
+                PropertyAction { property: "x"; value: -48 }
+                // The previous page goes first, so that their texts don't mix
+                PauseAnimation { duration: Theme.quick / 2 }
+                ParallelAnimation {
+                    NumberAnimation { property: "opacity"; to: 1; duration: Theme.steady; easing.type: Easing.OutCubic }
+                    NumberAnimation { property: "x"; to: 0; duration: Theme.steady; easing.type: Easing.OutCubic }
+                }
+            }
+        }
+        popExit: Transition {
+            NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.quick * 0.7 }
+        }
+
         Component.onCompleted: {
             // Perform our early initialization before constructing
             // the initial view and pushing it to the StackView
@@ -232,6 +268,24 @@ ApplicationWindow {
         SdlGamepadKeyNavigation.notifyWindowFocus(visible && active)
     }
 
+    // Loads the page for connections in the background, so that the first click on a PC shows it at once
+    Timer {
+        interval: 700
+        running: isGuiLaunch
+        onTriggered: warmUp.active = true
+    }
+
+    Loader {
+        id: warmUp
+        active: false
+        asynchronous: true
+        visible: false
+        onLoaded: active = false
+        sourceComponent: Item {
+            StreamHostSegue {}
+        }
+    }
+
     // Goes from one stream directly to the next. This must be done here and not in StreamSegue,
     // because whatever that creates is destroyed together with it.
     function replaceStream(properties)
@@ -262,6 +316,7 @@ ApplicationWindow {
 
     header: ToolBar {
         id: toolBar
+        Behavior on opacity { NumberAnimation { duration: Theme.quick } }
         Material.background: Theme.ink
         Material.elevation: 0
         height: 60

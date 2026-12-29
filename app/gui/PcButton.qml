@@ -11,10 +11,21 @@ AbstractButton {
     hoverEnabled: true
     activeFocusOnTab: true
 
+    // Goes down at once, and springs back when it is let go
+    scale: down ? 0.95 : 1
+    Behavior on scale {
+        enabled: !control.down
+        NumberAnimation { duration: Theme.steady; easing.type: Easing.OutBack; easing.overshoot: 2.5 }
+    }
+
     background: Rectangle {
         radius: 4
-        color: control.primary ? (control.hovered ? Theme.moonHover : Theme.moon)
-                               : (control.hovered ? Theme.deckHover : Theme.deck)
+        color: control.primary ? (control.down ? Theme.moonDown : control.hovered ? Theme.moonHover : Theme.moon)
+                               : (control.down ? Theme.line : control.hovered ? Theme.deckHover : Theme.deck)
+        Behavior on color {
+            enabled: !control.down
+            ColorAnimation { duration: Theme.quick }
+        }
         border.width: control.visualFocus ? 2 : 0
         border.color: control.primary ? Theme.mist : Theme.moon
     }
