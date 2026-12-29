@@ -7,8 +7,13 @@
 #include <Limelight.h>
 #include <QtEndian>
 
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QNetworkProxy>
+#include <QTcpSocket>
 #include <QThread>
 #include <QThreadPool>
+#include <QTimer>
 #include <QRunnable>
 #include <QScopedPointer>
 #include <QSet>
@@ -118,8 +123,12 @@ class PcMonitorThread : public QThread
 {
     Q_OBJECT
 
-#define TRIES_BEFORE_OFFLINING 2
 #define POLLS_PER_APPLIST_FETCH 10
+
+// While a PC is offline, all of its addresses are tried at once and again and again
+#define KNOCK_INTERVAL_MS 1000
+#define KNOCK_TIMEOUT_MS 3000
+#define OFFLINE_AFTER_MS 2500
 
 public:
     PcMonitorThread(ComputerManager* computerManager, QSharedPointer<NvComputer> computer)
@@ -317,6 +326,77 @@ private:
         return true;
     }
 
+    // Waits until one of the PC's addresses accepts a connection. That says nothing yet
+    // about who answered. Returns a null address after the timeout or an interruption.
+    NvAddress waitForAnswer(int timeoutMs, const NvAddress& skipped)
+    {
+        NvAddress answer;
+        QEventLoop loop;
+        // Owns the connections, so it must go first
+        QObject owner;
+
+        auto knock = [&]() {
+            const auto addresses = m_Computer->uniqueAddresses();
+            for (const NvAddress& address : addresses) {
+                if (address == skipped && addresses.count() > 1) {
+                    continue;
+                }
+
+                QTcpSocket* socket = new QTcpSocket(&owner);
+                socket->setProxy(QNetworkProxy::NoProxy);
+                connect(socket, &QTcpSocket::connected, &loop, [&answer, &loop, address]() {
+                    if (answer.isNull()) {
+                        answer = address;
+                    }
+                    loop.quit();
+                });
+                connect(socket, &QTcpSocket::errorOccurred, socket, &QObject::deleteLater);
+                QTimer::singleShot(KNOCK_TIMEOUT_MS, socket, &QObject::deleteLater);
+                socket->connectToHost(address.address(), address.port());
+            }
+        };
+
+        QTimer knockTimer;
+        connect(&knockTimer, &QTimer::timeout, &loop, knock);
+        knockTimer.start(KNOCK_INTERVAL_MS);
+
+        QTimer interruptionTimer;
+        connect(&interruptionTimer, &QTimer::timeout, &loop, [this, &loop]() {
+            if (isInterruptionRequested()) {
+                loop.quit();
+            }
+        });
+        interruptionTimer.start(100);
+
+        QTimer::singleShot(timeoutMs, &loop, &QEventLoop::quit);
+        knock();
+        loop.exec();
+        return answer;
+    }
+
+    // Returns true as soon as the PC is there, or false after the timeout or an interruption
+    bool waitUntilOnline(QNetworkAccessManager* nam, int timeoutMs, bool& changed)
+    {
+        QElapsedTimer timer;
+        timer.start();
+
+        NvAddress skipped;
+        while (!isInterruptionRequested() && timer.elapsed() < timeoutMs) {
+            NvAddress address = waitForAnswer(timeoutMs - (int)timer.elapsed(), skipped);
+            if (address.isNull()) {
+                return false;
+            }
+            if (tryPollComputer(nam, address, changed)) {
+                return true;
+            }
+
+            // Another PC may have this address now, so let the others go first next time
+            skipped = address;
+            QThread::msleep(300);
+        }
+        return false;
+    }
+
     void run() override
     {
         // Reduce the power and performance impact of our
@@ -344,20 +424,30 @@ private:
                 QReadLocker lock(&m_Computer->lock);
                 wasOnline = m_Computer->state == NvComputer::CS_ONLINE;
             }
-            for (int i = 0; i < (wasOnline ? TRIES_BEFORE_OFFLINING : 1) && !online; i++) {
-                for (auto& address : m_Computer->uniqueAddresses()) {
-                    if (isInterruptionRequested()) {
-                        return;
-                    }
+            if (wasOnline) {
+                NvAddress activeAddress;
+                {
+                    QReadLocker lock(&m_Computer->lock);
+                    activeAddress = m_Computer->activeAddress;
+                }
+                // If this fails, the PC gets some more time below before it counts as offline
+                online = tryPollComputer(&nam, activeAddress, stateChanged);
+            }
+            if (!online) {
+                bool wasOffline;
+                {
+                    QReadLocker lock(&m_Computer->lock);
+                    wasOffline = m_Computer->state == NvComputer::CS_OFFLINE;
+                }
 
-                    if (tryPollComputer(&nam, address, stateChanged)) {
-                        if (!wasOnline) {
-                            QReadLocker lock(&m_Computer->lock);
-                            qInfo() << m_Computer->name << "is now online at" << m_Computer->activeAddress.toString();
-                        }
-                        online = true;
-                        break;
-                    }
+                // Known to be offline: there's nothing to report until it comes back
+                online = waitUntilOnline(&nam, wasOffline ? 60000 : OFFLINE_AFTER_MS, stateChanged);
+                if (isInterruptionRequested()) {
+                    return;
+                }
+                if (online && !wasOnline) {
+                    QReadLocker lock(&m_Computer->lock);
+                    qInfo() << m_Computer->name << "is now online at" << m_Computer->activeAddress.toString();
                 }
             }
 
@@ -396,6 +486,11 @@ private:
             if (stateChanged) {
                 // Tell anyone listening that we've changed state
                 emit computerStateChanged(m_Computer);
+            }
+
+            if (!online) {
+                // Keep knocking
+                continue;
             }
 
             // Wait a bit to poll again, but do it in 100 ms chunks
