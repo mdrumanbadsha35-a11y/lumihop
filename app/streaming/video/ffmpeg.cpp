@@ -1813,7 +1813,7 @@ void FFmpegVideoDecoder::decoderThreadProc()
                 continue;
             }
 
-            LiCompleteVideoFrame(handle, submitDecodeUnit(du));
+            LiCompleteVideoFrame(handle, submitWantedDecodeUnit(du));
         }
 
         if (m_FramesIn != m_FramesOut) {
@@ -2000,7 +2000,7 @@ void FFmpegVideoDecoder::decoderThreadProc()
                     // while we're waiting for this to frame to come back.
                     if (LiPollNextVideoFrame(&handle, &du)) {
                         // FIXME: Handle EAGAIN on avcodec_send_packet() properly?
-                        LiCompleteVideoFrame(handle, submitDecodeUnit(du));
+                        LiCompleteVideoFrame(handle, submitWantedDecodeUnit(du));
                     }
                     else {
                         // No output data or input data. Let's wait a little bit.
@@ -2042,6 +2042,19 @@ void FFmpegVideoDecoder::decoderThreadProc()
             }
         }
     }
+}
+
+int FFmpegVideoDecoder::submitWantedDecodeUnit(PDECODE_UNIT du)
+{
+    // Hidden streams don't need their frames
+    Session* session = Session::get();
+    if (!session->wantsFrame(du)) {
+        return DR_OK;
+    }
+
+    int ret = submitDecodeUnit(du);
+    session->frameSubmitted(ret);
+    return ret;
 }
 
 int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)

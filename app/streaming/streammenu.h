@@ -19,10 +19,12 @@ public:
         int number;
         bool current;
         bool online;
+        bool connected = false; // In the background, so switching takes no time
 
         bool operator==(const Pc& o) const
         {
-            return uuid == o.uuid && name == o.name && number == o.number && current == o.current && online == o.online;
+            return uuid == o.uuid && name == o.name && number == o.number && current == o.current &&
+                    online == o.online && connected == o.connected;
         }
     };
 
@@ -68,6 +70,9 @@ public:
     // Returns true if the menu looks different now
     bool update(const Content& content);
 
+    // Shown instead of the hint until the user selects something else
+    void setMessage(const QString& message) { m_Message = message; }
+
     // The picture goes to the top of the window, in the middle
     QImage draw() const;
 
@@ -100,4 +105,5 @@ private:
     int m_Focus = 0;
     QSize m_Size;
     int m_HintY = 0;
+    QString m_Message;
 };

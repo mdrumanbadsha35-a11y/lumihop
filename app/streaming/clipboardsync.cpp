@@ -194,11 +194,27 @@ void ClipboardSync::stop()
     }
 }
 
+uint32_t ClipboardSync::currentSequence()
+{
+    return clipboardSequence();
+}
+
+void ClipboardSync::activateSince(uint32_t sequence)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_Mutex);
+        m_Active = true;
+        m_SinceSequence = sequence;
+    }
+    m_Wake.notify_all();
+}
+
 void ClipboardSync::setActive(bool active)
 {
     {
         std::lock_guard<std::mutex> lock(m_Mutex);
         m_Active = active;
+        m_SinceSequence.reset();
         if (!active) {
             m_RemoteText.reset();
         }
@@ -231,6 +247,7 @@ void ClipboardSync::run()
 
     for (;;) {
         std::optional<std::string> remoteText;
+        std::optional<uint32_t> sinceSequence;
         bool activeChanged;
         {
             std::unique_lock<std::mutex> lock(m_Mutex);
@@ -241,11 +258,12 @@ void ClipboardSync::run()
             remoteText.swap(m_RemoteText);
             activeChanged = m_Active != active;
             active = m_Active;
+            sinceSequence.swap(m_SinceSequence);
         }
 
         if (activeChanged) {
-            // What was copied while it was off stays here
-            lastSequence = clipboardSequence();
+            // What was copied while it was off stays here, unless we were told otherwise
+            lastSequence = active && sinceSequence ? *sinceSequence : clipboardSequence();
             busyReads = 0;
 
             int err = LiSendClipboardState(active);

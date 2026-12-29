@@ -27,8 +27,14 @@ public:
 
     bool isRunning() const { return m_Thread.joinable(); }
 
-    // While inactive, neither PC sends its clipboard to the other. Copies made meanwhile are never sent.
+    // While inactive, neither PC sends its clipboard to the other. Copies made meanwhile are not sent later either.
     void setActive(bool active);
+
+    // The same, but something that was copied after the given sequence number is sent right away
+    void activateSince(uint32_t sequence);
+
+    // Changes whenever something is copied on this computer
+    static uint32_t currentSequence();
 
     // LiInterruptConnection() must be called before, or this may wait for a text that is being sent
     void stop();
@@ -43,6 +49,7 @@ private:
     std::condition_variable m_Wake;
     std::optional<std::string> m_RemoteText;
     bool m_Active = false;
+    std::optional<uint32_t> m_SinceSequence;
     bool m_Stopping = false;
     std::thread m_Thread;
 };

@@ -6,6 +6,17 @@
 #include <Limelight.h>
 #include "SDL_compat.h"
 #include "backend/pcpreview.h"
+#include "streamworker.h"
+
+#ifdef Q_OS_WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
+#endif
 #include "utils.h"
 
 #ifdef HAVE_FFMPEG
@@ -210,6 +221,12 @@ void Session::clConnectionStatusUpdate(int connectionStatus)
         return;
     }
 
+    if (connectionStatus == CONN_STATUS_POOR && s_ActiveSession->m_ShownTime != 0 &&
+            !SDL_TICKS_PASSED(SDL_GetTicks(), s_ActiveSession->m_ShownTime + 5000)) {
+        // The frames that we skipped while the stream was hidden look like losses
+        return;
+    }
+
     if (s_ActiveSession->m_MouseEmulationRefCount > 0) {
         // Don't display the overlay if mouse emulation is already using it
         return;
@@ -408,11 +425,16 @@ int Session::drSubmitDecodeUnit(PDECODE_UNIT du)
     // safely return DR_OK and wait for the IDR frame request by
     // the decoder reinitialization code.
 
+    if (!s_ActiveSession->wantsFrame(du)) {
+        return DR_OK;
+    }
+
     if (SDL_TryLockMutex(s_ActiveSession->m_DecoderLock) == 0) {
         IVideoDecoder* decoder = s_ActiveSession->m_VideoDecoder;
         if (decoder != nullptr) {
             int ret = decoder->submitDecodeUnit(du);
             SDL_UnlockMutex(s_ActiveSession->m_DecoderLock);
+            s_ActiveSession->frameSubmitted(ret);
             return ret;
         }
         else {
@@ -638,6 +660,13 @@ Session::Session(QSharedPointer<NvComputer> computer, NvApp& app, StreamingPrefe
       m_PreviewCaptured(false),
       m_ComputerManager(nullptr),
       m_FullBitrateKbps(0),
+      m_ClipboardBaseline(0),
+      m_Hidden(false),
+      m_WaitingForIdr(false),
+      m_FirstFrameSeen(false),
+      m_ShownTime(0),
+      m_EndedByHost(false),
+      m_KeepAppRunning(false),
       m_MouseEmulationRefCount(0),
       m_FlushingWindowEventsRef(0),
       m_ShouldExit(false),
@@ -829,6 +858,11 @@ bool Session::initialize(QQuickWindow* qtWindow)
         m_FullScreenFlag = SDL_WINDOW_FULLSCREEN;
 #endif
         break;
+    }
+    if (StreamWorker::get() != nullptr && m_FullScreenFlag == SDL_WINDOW_FULLSCREEN) {
+        // Exclusive full-screen mode can change the display mode, which is slow
+        // and flickers each time the user switches between streams
+        m_FullScreenFlag = SDL_WINDOW_FULLSCREEN_DESKTOP;
     }
 
 #if !SDL_VERSION_ATLEAST(2, 0, 11)
@@ -1365,6 +1399,7 @@ private:
         bool shouldQuit =
                 !m_Session->m_UnexpectedTermination &&
                 m_Session->m_NextComputerUuid.isEmpty() &&
+                !m_Session->m_KeepAppRunning &&
                 m_Session->m_Preferences->quitAppAfter;
 
         // The video decoder must already be destroyed, since it could
@@ -1440,7 +1475,12 @@ void Session::getWindowDimensions(int desiredWidth, int desiredHeight, bool only
     // Create our window on the same display that Qt's UI
     // was being displayed on.
     else {
-        Q_ASSERT(m_QtWindow != nullptr);
+        for (int i = 0; m_QtWindow == nullptr && i < SDL_GetNumVideoDisplays(); i++) {
+            SDL_Rect bounds;
+            if (SDL_GetDisplayBounds(i, &bounds) == 0 && bounds.x == m_ScreenPosition.x() && bounds.y == m_ScreenPosition.y()) {
+                displayIndex = i;
+            }
+        }
         if (m_QtWindow != nullptr) {
             QScreen* screen = m_QtWindow->screen();
             if (screen != nullptr) {
@@ -1682,7 +1722,10 @@ StreamMenu::Content Session::getStreamMenuContent()
 {
     StreamMenu::Content content;
 
-    if (m_ComputerManager != nullptr) {
+    if (StreamWorker::get() != nullptr) {
+        content.pcs = StreamWorker::get()->pcs();
+    }
+    else if (m_ComputerManager != nullptr) {
         // The numbers are the same as on the home screen, so count PCs that we skip too
         const auto computers = m_ComputerManager->getComputers();
         for (int i = 0; i < computers.size(); i++) {
@@ -1733,7 +1776,10 @@ void Session::openStreamMenu()
     m_InputHandler->setCaptureActive(false);
 
     // Find out which PCs are online right now
-    if (m_ComputerManager != nullptr) {
+    if (StreamWorker::get() != nullptr) {
+        StreamWorker::get()->send("menu", {{ "open", true }});
+    }
+    else if (m_ComputerManager != nullptr) {
         m_ComputerManager->startPolling();
     }
 
@@ -1751,7 +1797,10 @@ void Session::closeStreamMenu()
     m_StreamMenu.close();
     m_OverlayManager.setMenuImage(QImage());
 
-    if (m_ComputerManager != nullptr) {
+    if (StreamWorker::get() != nullptr) {
+        StreamWorker::get()->send("menu", {{ "open", false }});
+    }
+    else if (m_ComputerManager != nullptr) {
         m_ComputerManager->stopPollingAsync();
     }
     if (m_StreamMenuHadCapture) {
@@ -1842,17 +1891,39 @@ void Session::performStreamMenuAction(const StreamMenu::Result& result)
     case StreamMenu::Action::ToggleClipboard:
         // Saved right away, because whoever turns this off for privacy expects it to stay off
         m_Preferences->clipboardSync = !m_Preferences->clipboardSync;
-        m_Preferences->save();
+        if (StreamWorker::get() != nullptr) {
+            StreamWorker::get()->send("clipboard", {{ "on", m_Preferences->clipboardSync }});
+        }
+        else {
+            m_Preferences->save();
+        }
         m_ClipboardSync.setActive(m_Preferences->clipboardSync);
         refreshStreamMenu();
         break;
 
     case StreamMenu::Action::SetQuality:
+        if (StreamWorker::get() != nullptr) {
+            StreamWorker::get()->send("quality", {{ "value", result.quality }});
+            m_StreamMenu.setMessage(tr("Connecting again..."));
+            m_OverlayManager.setMenuImage(m_StreamMenu.draw());
+            break;
+        }
         s_Quality = result.quality;
         leaveForNextStream(m_Computer->uuid);
         break;
 
     case StreamMenu::Action::SwitchPc:
+        if (StreamWorker::get() != nullptr) {
+#ifdef Q_OS_WIN32
+            // Windows only lets the process in front bring another one there
+            AllowSetForegroundWindow(ASFW_ANY);
+#endif
+            // This stream stays on the screen until the other one covers it
+            StreamWorker::get()->send("switch", {{ "uuid", result.uuid }});
+            m_StreamMenu.setMessage(tr("Connecting..."));
+            m_OverlayManager.setMenuImage(m_StreamMenu.draw());
+            break;
+        }
         leaveForNextStream(result.uuid);
         break;
 
@@ -1865,6 +1936,106 @@ void Session::performStreamMenuAction(const StreamMenu::Result& result)
         leaveForNextStream(QString());
         break;
     }
+}
+
+bool Session::wantsFrame(PDECODE_UNIT du)
+{
+    // After it was hidden, we skipped what other frames build on. The IDR frame has been requested already.
+    return !m_Hidden && (!m_WaitingForIdr || du->frameType == FRAME_TYPE_IDR);
+}
+
+void Session::frameSubmitted(int result)
+{
+    if (result != DR_OK) {
+        return;
+    }
+    if (m_WaitingForIdr.exchange(false)) {
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "New picture %u ms after the stream was shown", SDL_GetTicks() - m_ShownTime);
+    }
+    if (!m_FirstFrameSeen.exchange(true) && StreamWorker::get() != nullptr) {
+        StreamWorker::get()->send("shown");
+    }
+}
+
+void Session::handleWorkerCommands()
+{
+    QJsonObject command;
+    while (StreamWorker::get() != nullptr && StreamWorker::get()->takeCommand(command)) {
+        QString name = command["cmd"].toString();
+        if (name == "show") {
+            showStream((uint32_t)command["clipboard"].toDouble());
+        }
+        else if (name == "hide") {
+            hideStream();
+        }
+        else if (name == "message") {
+            m_StreamMenu.setMessage(command["text"].toString().section('\n', 0, 0));
+            if (m_StreamMenu.isOpen()) {
+                m_OverlayManager.setMenuImage(m_StreamMenu.draw());
+            }
+        }
+        else if (name == "clipboard") {
+            // Applies when this stream is shown again
+            m_Preferences->clipboardSync = command["on"].toBool();
+        }
+        else if (name == "quit") {
+            m_EndedByHost = true;
+            m_KeepAppRunning = command["keepApp"].toBool();
+            leaveForNextStream(QString());
+        }
+    }
+}
+
+void Session::showStream(uint32_t clipboardBaseline)
+{
+    if (!m_Hidden) {
+        StreamWorker::get()->send("shown");
+        return;
+    }
+
+    // Ask for the new picture first, because it has the longest way
+    m_ShownTime = SDL_GetTicks();
+    m_WaitingForIdr = true;
+    m_Hidden = false;
+    if (LiSendVideoState(true) != 0) {
+        LiRequestIdrFrame();
+    }
+
+    SDL_ShowWindow(m_Window);
+    SDL_RaiseWindow(m_Window);
+    StreamWorker::get()->send("shown");
+
+    m_InputHandler->setCaptureActive(true);
+    m_AudioMuted.store(false, std::memory_order_relaxed);
+    if (m_Preferences->keepAwake) {
+        SDL_DisableScreenSaver();
+    }
+    if (m_Preferences->clipboardSync) {
+        m_ClipboardSync.activateSince(clipboardBaseline);
+    }
+    PcPreview::markUsed(m_Computer->uuid);
+}
+
+void Session::hideStream()
+{
+    if (m_Hidden) {
+        return;
+    }
+
+    closeStreamMenu();
+    m_InputHandler->raiseAllKeys();
+    m_InputHandler->releaseAllEmulatedMouseButtons();
+    m_InputHandler->setCaptureActive(false);
+
+    // Only the PC that the user looks at shares the clipboard
+    m_ClipboardSync.setActive(false);
+    StreamWorker::get()->send("hidden", {{ "clipboard", (double)ClipboardSync::currentSequence() }});
+
+    m_Hidden = true;
+    LiSendVideoState(false);
+    SDL_HideWindow(m_Window);
+    m_AudioMuted.store(true, std::memory_order_relaxed);
+    SDL_EnableScreenSaver();
 }
 
 void Session::leaveForNextStream(const QString& computerUuid)
@@ -2150,7 +2321,13 @@ bool Session::startConnectionAsync()
     if (connCallbacks.clipboardText != nullptr) {
         if (LiGetHostFeatureFlags() & LI_FF_CLIPBOARD_TEXT) {
             SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Clipboard synchronization is %s", m_Preferences->clipboardSync ? "on" : "off");
-            m_ClipboardSync.setActive(m_Preferences->clipboardSync);
+            if (m_Preferences->clipboardSync && StreamWorker::get() != nullptr) {
+                // Take what was copied on the previous PC along
+                m_ClipboardSync.activateSince(m_ClipboardBaseline);
+            }
+            else {
+                m_ClipboardSync.setActive(m_Preferences->clipboardSync);
+            }
             m_ClipboardSync.start();
         }
         else {
@@ -2450,6 +2627,9 @@ void Session::exec()
     // Start rich presence to indicate we're in game
     RichPresenceManager presence(*m_Preferences, m_App.name);
 
+    // Commands that came while we were connecting
+    handleWorkerCommands();
+
     // Toggle the stats overlay if requested by the user
     m_OverlayManager.setOverlayState(Overlay::OverlayDebug, m_Preferences->showPerformanceOverlay);
 
@@ -2494,6 +2674,11 @@ void Session::exec()
         if (handleStreamMenuEvent(event)) {
             continue;
         }
+        if (m_Hidden && ((event.type >= SDL_KEYDOWN && event.type <= SDL_MOUSEWHEEL) ||
+                         event.type == SDL_CONTROLLERAXISMOTION || event.type == SDL_CONTROLLERBUTTONDOWN)) {
+            // Input is for the stream that the user sees
+            continue;
+        }
 
         switch (event.type) {
         case SDL_QUIT:
@@ -2507,6 +2692,9 @@ void Session::exec()
                 if (m_VideoDecoder != nullptr) {
                     m_VideoDecoder->renderFrameOnMainThread();
                 }
+                break;
+            case SDL_CODE_WORKER_COMMAND:
+                handleWorkerCommands();
                 break;
             case SDL_CODE_FLUSH_WINDOW_EVENT_BARRIER:
                 m_FlushingWindowEventsRef--;
@@ -2821,6 +3009,14 @@ void Session::exec()
     }
 
 DispatchDeferredCleanup:
+    if (StreamWorker::get() != nullptr && !m_EndedByHost && !m_UnexpectedTermination) {
+        // The user left, so the main window comes back
+#ifdef Q_OS_WIN32
+        AllowSetForegroundWindow(ASFW_ANY);
+#endif
+        StreamWorker::get()->send("leave", {{ "exit", m_ShouldExit }});
+    }
+
     // The home screen shows how each PC looked at the end of its last stream
     if (!m_UnexpectedTermination && !m_PreviewCaptured) {
         PcPreview::capture(m_Computer->uuid, m_Window);

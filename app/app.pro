@@ -202,6 +202,8 @@ SOURCES += \
     streaming/bandwidth.cpp \
     streaming/clipboardsync.cpp \
     streaming/streammenu.cpp \
+    streaming/streamworker.cpp \
+    streaming/streamhost.cpp \
     streaming/streamutils.cpp \
     backend/autoupdatechecker.cpp \
     path.cpp \
@@ -243,6 +245,8 @@ HEADERS += \
     streaming/bandwidth.h \
     streaming/clipboardsync.h \
     streaming/streammenu.h \
+    streaming/streamworker.h \
+    streaming/streamhost.h \
     streaming/streamutils.h \
     backend/autoupdatechecker.h \
     path.h \

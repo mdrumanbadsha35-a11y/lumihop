@@ -35,6 +35,8 @@ public:
     virtual IFFmpegRenderer* getBackendRenderer();
 
 private:
+    int submitWantedDecodeUnit(PDECODE_UNIT du);
+
     enum class TestMode {
         // No test frame and prepare for rendering
         NoTesting,

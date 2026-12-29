@@ -65,6 +65,8 @@
 #include "backend/computermanager.h"
 #include "backend/systemproperties.h"
 #include "streaming/session.h"
+#include "streaming/streamhost.h"
+#include "streaming/streamworker.h"
 #include "settings/streamingpreferences.h"
 #include "gui/sdlgamepadkeynavigation.h"
 
@@ -483,6 +485,9 @@ int main(int argc, char *argv[])
 {
     SDL_SetMainReady();
 
+    // See StreamWorker
+    const bool isStreamWorker = argc == 2 && strcmp(argv[1], "--stream-worker") == 0;
+
     // Set the app version for the QCommandLineParser's showVersion() command
     QCoreApplication::setApplicationVersion(VERSION_STR);
 
@@ -523,10 +528,12 @@ int main(int argc, char *argv[])
 
 #ifdef Q_OS_WIN32
     // Only log to a file if the user didn't redirect stderr somewhere else
-    if (IS_UNSPECIFIED_HANDLE(oldConErr))
+    if (IS_UNSPECIFIED_HANDLE(oldConErr) || isStreamWorker)
 #endif
     {
-        s_LoggerFile = new QFile(tempDir.filePath(QString("Moonlight-%1.log").arg(QDateTime::currentSecsSinceEpoch())));
+        // Several streams can start within a second
+        s_LoggerFile = new QFile(tempDir.filePath(QString("Moonlight-%1%2.log").arg(QDateTime::currentSecsSinceEpoch())
+                                                  .arg(isStreamWorker ? QString("-stream-%1").arg(QCoreApplication::applicationPid()) : QString())));
 
         // The log directory may be shared with other users (/tmp on macOS), so
         // we must never open a file or symlink that someone else planted there.
@@ -568,9 +575,9 @@ int main(int argc, char *argv[])
 #endif
 
 #ifdef LOG_TO_FILE
-    // Prune the oldest existing logs if there are more than 10
+    // Prune the oldest existing logs if there are more than 20
     QStringList existingLogNames = tempDir.entryList(QStringList("Moonlight-*.log"), QDir::NoFilter, QDir::SortFlag::Time);
-    for (int i = 10; i < existingLogNames.size(); i++) {
+    for (int i = 20; i < existingLogNames.size(); i++) {
         qInfo() << "Removing old log file:" << existingLogNames.at(i);
         QFile(tempDir.filePath(existingLogNames.at(i))).remove();
     }
@@ -854,7 +861,7 @@ int main(int argc, char *argv[])
     //
     // If we do have stdout or stderr handles, that means the user has used standard
     // handle redirection. In that case, we don't want to override those handles.
-    if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+    if (!isStreamWorker && AttachConsole(ATTACH_PARENT_PROCESS)) {
         // If we didn't have an old stdout/stderr handle, use the new CONOUT$ handle
         if (IS_UNSPECIFIED_HANDLE(oldConOut)) {
             FILE* fp;
@@ -878,7 +885,8 @@ int main(int argc, char *argv[])
 #endif
 
     GlobalCommandLineParser parser;
-    GlobalCommandLineParser::ParseResult commandLineParserResult = parser.parse(app.arguments());
+    GlobalCommandLineParser::ParseResult commandLineParserResult =
+            isStreamWorker ? GlobalCommandLineParser::NormalStartRequested : parser.parse(app.arguments());
     switch (commandLineParserResult) {
     case GlobalCommandLineParser::ListRequested:
         // Don't log to the console since it will jumble the command output
@@ -1009,6 +1017,11 @@ int main(int argc, char *argv[])
                                               [](QQmlEngine* qmlEngine, QJSEngine*) -> QObject* {
                                                   return new ComputerManager(StreamingPreferences::get(qmlEngine));
                                               });
+    qmlRegisterSingletonType<StreamHost>("StreamHost", 1, 0,
+                                         "StreamHost",
+                                         [](QQmlEngine* qmlEngine, QJSEngine*) -> QObject* {
+                                             return new StreamHost(StreamingPreferences::get(qmlEngine));
+                                         });
     qmlRegisterSingletonType<AutoUpdateChecker>("AutoUpdateChecker", 1, 0,
                                                 "AutoUpdateChecker",
                                                 [](QQmlEngine*, QJSEngine*) -> QObject* {
@@ -1055,6 +1068,16 @@ int main(int argc, char *argv[])
     QString initialView;
     bool hasGUI = true;
 
+#ifdef Q_OS_WIN32
+    QScopedPointer<StreamWorker> streamWorker;
+    if (isStreamWorker) {
+        // The stream has a window of its own. Without any Qt window, nothing else ends this process.
+        app.setQuitOnLastWindowClosed(false);
+        streamWorker.reset(new StreamWorker(GetStdHandle(STD_INPUT_HANDLE), oldConOut));
+        hasGUI = false;
+    }
+    else
+#endif
     switch (commandLineParserResult) {
     case GlobalCommandLineParser::NormalStartRequested:
         initialView = "qrc:/gui/PcView.qml";

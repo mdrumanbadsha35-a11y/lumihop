@@ -4,6 +4,7 @@ import QtQuick.Controls.Material 2.2
 
 import AppModel 1.0
 import ComputerManager 1.0
+import StreamHost 1.0
 import SdlGamepadKeyNavigation 1.0
 
 CenteredGridView {
@@ -213,6 +214,12 @@ CenteredGridView {
                 return
             }
 
+            if (StreamHost.available) {
+                stackView.push("qrc:/gui/StreamHostSegue.qml",
+                               {"computerUuid": appGrid.computerUuid, "name": model.name, "appId": model.appid})
+                return
+            }
+
             var component = Qt.createComponent("StreamSegue.qml")
             stackView.push(component, {
                                "appName": model.name,
@@ -355,7 +362,12 @@ CenteredGridView {
         function quitApp() {
             var component = Qt.createComponent("QuitSegue.qml")
             var params = {"appName": appName, "quitRunningAppFn": function() { appModel.quitRunningApp() }}
-            if (segueToStream) {
+            if (segueToStream && StreamHost.available) {
+                params.nextAppName = nextAppName
+                params.nextComputerUuid = appGrid.computerUuid
+                params.nextAppId = nextAppId
+            }
+            else if (segueToStream) {
                 var nextSession = appModel.createSessionForApp(nextAppId)
                 if (nextSession !== null) {
                     // Store the session and app name if we're going to stream after

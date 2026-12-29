@@ -52,6 +52,11 @@ public:
 
     void setShouldExit(bool quitHostApp = false);
 
+    // For decoders. They must drop frames that the session doesn't want, and report the others.
+    // Both can be called on any thread.
+    bool wantsFrame(PDECODE_UNIT du);
+    void frameSubmitted(int result);
+
     void openStreamMenu();
 
     // The PCs that the stream menu offers. Without this, it can't switch to another one.
@@ -61,6 +66,11 @@ public:
     // or null if this was the last one
     Q_INVOKABLE Session* createNextSession();
     Q_INVOKABLE QString getComputerName();
+
+    // For streams in a worker process, which have no main window
+    void setScreenPosition(QPoint position) { m_ScreenPosition = position; }
+    void setClipboardBaseline(uint32_t sequence) { m_ClipboardBaseline = sequence; }
+    static void setQuality(int quality) { s_Quality = qBound(0, quality, 2); }
 
 signals:
     void stageStarting(QString stage);
@@ -92,6 +102,12 @@ private:
     void performStreamMenuAction(const StreamMenu::Result& result);
 
     void leaveForNextStream(const QString& computerUuid);
+
+    void handleWorkerCommands();
+
+    // The stream stays connected while it is hidden, but uses as little as possible
+    void showStream(uint32_t clipboardBaseline);
+    void hideStream();
 
     void handleConnectionTerminated(int errorCode);
 
@@ -207,6 +223,15 @@ private:
     ComputerManager* m_ComputerManager;
     QString m_NextComputerUuid; // Empty if no stream follows this one
     int m_FullBitrateKbps;
+
+    QPoint m_ScreenPosition;
+    uint32_t m_ClipboardBaseline;
+    std::atomic<bool> m_Hidden;
+    std::atomic<bool> m_WaitingForIdr; // After it was hidden
+    std::atomic<bool> m_FirstFrameSeen;
+    std::atomic<Uint32> m_ShownTime;
+    bool m_EndedByHost; // StreamHost, not the PC
+    bool m_KeepAppRunning;
     int m_MouseEmulationRefCount;
     int m_FlushingWindowEventsRef;
     QStringList m_LaunchWarnings;

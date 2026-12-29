@@ -32,6 +32,7 @@ void StreamMenu::open(const Content& content)
     m_Content = content;
     m_Buttons.clear();
     m_Focus = 0;
+    m_Message.clear();
     layout();
 
     // Start on another PC, because switching is what the menu is mostly for
@@ -78,7 +79,8 @@ void StreamMenu::layout()
         m_Buttons.append({ Action::SwitchPc, i, 0,
                            pc.number <= 9 ? QString("%1  %2").arg(pc.number).arg(name) : name,
                            pc.current ? tr("You are here")
-                                      : pc.online ? tr("Switch to %1. This takes a few seconds.").arg(name)
+                                      : pc.connected ? tr("Switch to %1").arg(name)
+                                      : pc.online ? tr("Connect to %1. This takes a few seconds.").arg(name)
                                                   : tr("%1 is offline").arg(name),
                            pc.current, pc.online || pc.current, QRect() });
     }
@@ -170,7 +172,7 @@ QImage StreamMenu::draw() const
     painter.setPen(COLOR_DIM);
     QRect hintRect(px(14), m_HintY, m_Size.width() - px(28), px(20));
     painter.drawText(hintRect, Qt::AlignLeft | Qt::AlignVCenter,
-                     painter.fontMetrics().elidedText(m_Buttons[m_Focus].hint, Qt::ElideRight, hintRect.width()));
+                     painter.fontMetrics().elidedText(m_Message.isEmpty() ? m_Buttons[m_Focus].hint : m_Message, Qt::ElideRight, hintRect.width()));
 
     painter.end();
 
@@ -218,6 +220,7 @@ StreamMenu::Result StreamMenu::focus(int index)
     Result result;
     if (index >= 0 && index < m_Buttons.size() && index != m_Focus) {
         m_Focus = index;
+        m_Message.clear();
         result.action = Action::Redraw;
     }
     return result;

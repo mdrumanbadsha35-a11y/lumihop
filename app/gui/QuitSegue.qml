@@ -10,6 +10,10 @@ Item {
     property Session nextSession : null
     property string nextAppName : ""
 
+    // Used instead of nextSession when StreamHost runs the streams
+    property string nextComputerUuid : ""
+    property int nextAppId : 0
+
     property string stageText : qsTr("Quitting %1...").arg(appName)
 
     function quitAppCompleted(error)
@@ -25,7 +29,11 @@ Item {
         }
 
         // If we're supposed to launch another game after this, do so now
-        if (nextSession !== null) {
+        if (nextComputerUuid) {
+            stackView.replace("qrc:/gui/StreamHostSegue.qml",
+                              {"computerUuid": nextComputerUuid, "name": nextAppName, "appId": nextAppId})
+        }
+        else if (nextSession !== null) {
             var sessionToStart = nextSession
             nextSession = null
             var component = Qt.createComponent("StreamSegue.qml")

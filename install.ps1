@@ -16,7 +16,14 @@
         throw 'LumiHop is running. Close it and try again.'
     }
 
-    $release = Invoke-RestMethod 'https://api.github.com/repos/mdrumanbadsha35-a11y/lumihop/releases/latest'
+    # Test versions are only for those who ask for them: $env:LUMIHOP_BETA = 1
+    if ($env:LUMIHOP_BETA) {
+        $release = @(Invoke-RestMethod 'https://api.github.com/repos/mdrumanbadsha35-a11y/lumihop/releases')[0]
+        if ($release -is [array]) { $release = $release[0] }
+    }
+    else {
+        $release = Invoke-RestMethod 'https://api.github.com/repos/mdrumanbadsha35-a11y/lumihop/releases/latest'
+    }
     $asset = $release.assets | Where-Object name -eq 'LumiHop-x64.zip'
     if (-not $asset -or $asset.digest -notlike 'sha256:*') { throw 'The latest release has no download for this PC.' }
 

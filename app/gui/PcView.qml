@@ -5,6 +5,7 @@ import QtQuick.Layouts 1.3
 import ComputerModel 1.0
 
 import ComputerManager 1.0
+import StreamHost 1.0
 import StreamingPreferences 1.0
 import SystemProperties 1.0
 import SdlGamepadKeyNavigation 1.0
@@ -166,6 +167,11 @@ Flickable {
         var appName = computerModel.getDefaultAppName(index)
         if (!appName) {
             openApps(uuid, name, false)
+            return
+        }
+
+        if (StreamHost.available) {
+            stackView.push("qrc:/gui/StreamHostSegue.qml", {"computerUuid": uuid, "name": name})
             return
         }
 
