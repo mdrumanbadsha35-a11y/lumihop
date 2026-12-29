@@ -178,6 +178,7 @@ private:
         KeyComboTogglePointerRegionLock,
         KeyComboQuitAndExit,
         KeyComboToggleKeyboardGrab,
+        KeyComboStreamMenu,
         KeyComboMax
     };
 

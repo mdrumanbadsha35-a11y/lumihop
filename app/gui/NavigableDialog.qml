@@ -1,7 +1,21 @@
 import QtQuick 2.0
 import QtQuick.Controls 2.5
+import QtQuick.Controls.Material 2.2
 
 Dialog {
+    // Also colors the button row
+    Material.background: Theme.deck
+
+    background: Rectangle {
+        radius: 8
+        color: Theme.deck
+        border.color: Theme.line
+    }
+
+    Overlay.modal: Rectangle {
+        color: "#c0101a24"
+    }
+
     modal: true
     anchors.centerIn: Overlay.overlay
 

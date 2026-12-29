@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QImage>
 #include <QMutex>
 
 #include <atomic>
@@ -14,6 +15,10 @@ namespace Overlay {
 enum OverlayType {
     OverlayDebug,
     OverlayStatusUpdate,
+#ifdef Q_OS_WIN32
+    // An image at the top, in the middle. The renderers of other platforms don't support it yet.
+    OverlayMenu,
+#endif
     OverlayMax
 };
 
@@ -39,6 +44,9 @@ public:
     int getOverlayFontSize(OverlayType type);
     SDL_Surface* getUpdatedOverlaySurface(OverlayType type);
 
+    // Shows an image as OverlayMenu, or hides it if the image is null
+    void setMenuImage(const QImage& image);
+
     void setOverlayRenderer(IOverlayRenderer* renderer);
 
 private:
@@ -55,6 +63,7 @@ private:
         SDL_Surface* surface = nullptr;
     } m_Overlays[OverlayMax];
     IOverlayRenderer* m_Renderer;
+    QImage m_MenuImage;
     QByteArray m_FontData;
     QMutex m_OverlayLock;
 };

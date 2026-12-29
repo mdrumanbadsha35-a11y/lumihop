@@ -7,6 +7,16 @@
 
 using namespace Overlay;
 
+static bool isMenu(int type)
+{
+#ifdef Q_OS_WIN32
+    return type == OverlayType::OverlayMenu;
+#else
+    Q_UNUSED(type);
+    return false;
+#endif
+}
+
 OverlayManager::OverlayManager() :
     m_Renderer(nullptr),
     m_FontData(Path::readDataFile("ModeSeven.ttf"))
@@ -102,6 +112,18 @@ void OverlayManager::setOverlayState(OverlayType type, bool enabled)
     }
 }
 
+void OverlayManager::setMenuImage(const QImage& image)
+{
+#ifdef Q_OS_WIN32
+    QMutexLocker lock(&m_OverlayLock);
+    m_MenuImage = image;
+    m_Overlays[OverlayType::OverlayMenu].enabled.store(!image.isNull(), std::memory_order_release);
+    notifyOverlayUpdatedLocked(OverlayType::OverlayMenu);
+#else
+    Q_UNUSED(image);
+#endif
+}
+
 SDL_Color OverlayManager::getOverlayColor(OverlayType type)
 {
     return m_Overlays[type].color;
@@ -115,7 +137,8 @@ void OverlayManager::setOverlayRenderer(IOverlayRenderer* renderer)
     if (m_Renderer != nullptr) {
         // Notify the new renderer of any overlays that are already enabled
         for (int i = 0; i < OverlayType::OverlayMax; i++) {
-            if (m_Overlays[i].enabled.load(std::memory_order_relaxed) && m_Overlays[i].text[0] != '\0') {
+            if (m_Overlays[i].enabled.load(std::memory_order_relaxed) &&
+                    (m_Overlays[i].text[0] != '\0' || isMenu(i))) {
                 notifyOverlayUpdatedLocked((OverlayType)i);
             }
         }
@@ -127,6 +150,28 @@ void OverlayManager::notifyOverlayUpdatedLocked(OverlayType type)
     if (m_Renderer == nullptr) {
         return;
     }
+
+#ifdef Q_OS_WIN32
+    if (type == OverlayType::OverlayMenu) {
+        SDL_Surface* newSurface = nullptr;
+        if (!m_MenuImage.isNull()) {
+            newSurface = SDL_CreateRGBSurfaceWithFormat(0, m_MenuImage.width(), m_MenuImage.height(), 32, SDL_PIXELFORMAT_ARGB8888);
+            if (newSurface == nullptr) {
+                return;
+            }
+            for (int y = 0; y < newSurface->h; y++) {
+                memcpy((char*)newSurface->pixels + y * newSurface->pitch, m_MenuImage.constScanLine(y), newSurface->w * 4);
+            }
+        }
+
+        SDL_Surface* oldSurface = (SDL_Surface*)SDL_AtomicSetPtr((void**)&m_Overlays[type].surface, newSurface);
+        m_Renderer->notifyOverlayUpdated(type);
+        if (oldSurface != nullptr) {
+            SDL_FreeSurface(oldSurface);
+        }
+        return;
+    }
+#endif
 
     // Construct the required font to render the overlay
     if (m_Overlays[type].font == nullptr) {

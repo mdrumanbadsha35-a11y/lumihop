@@ -12,8 +12,9 @@ ToolButton {
     // Material's background spans the full button width when the content
     // isn't square, so binding the icon to it feeds the button's width back
     // into its own implicit width and the toolbar layout grows without bound.
-    icon.width: height / 2
-    icon.height: height / 2
+    icon.width: height * 0.4
+    icon.height: height * 0.4
+    icon.color: Theme.mist
 
     // This determines the size of the Material highlight. We increase it
     // from the default because we use larger than normal icons for TV readability.

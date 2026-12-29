@@ -20,7 +20,10 @@ class ComputerModel : public QAbstractListModel
         StatusUnknownRole,
         ServerSupportedRole,
         DetailsRole,
-        UuidRole
+        UuidRole,
+        LastUsedRole,
+        PictureRole,
+        PictureEnabledRole
     };
 
 public:
@@ -49,6 +52,21 @@ public:
 
     Q_INVOKABLE Session* createSessionForCurrentGame(int computerIndex);
 
+    // What opens when the user picks a PC: whatever is running there, or else its desktop.
+    // Empty if the PC offers neither, so that the user has to choose an app.
+    Q_INVOKABLE QString getDefaultAppName(int computerIndex);
+
+    // Null if getDefaultAppName() is empty
+    Q_INVOKABLE Session* createDefaultSession(int computerIndex);
+
+    // The PC that was used last, or the first one if none was used yet
+    Q_INVOKABLE int getMostRecentIndex();
+
+    Q_INVOKABLE void setPictureEnabled(QString uuid, bool enabled);
+
+    // Reads the times and pictures again, which a stream changes
+    Q_INVOKABLE void refresh();
+
 signals:
     void pairingCompleted(QVariant error);
     void connectionTestCompleted(int result, QString blockedPorts);
@@ -59,6 +77,8 @@ private slots:
     void handlePairingCompleted(QSharedPointer<NvComputer> computer, QString error);
 
 private:
+    NvApp findDefaultApp(int computerIndex);
+
     QVector<QSharedPointer<NvComputer>> m_Computers;
     ComputerManager* m_ComputerManager;
     QString m_PairingComputerUuid;

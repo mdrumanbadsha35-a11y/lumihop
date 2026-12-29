@@ -9,22 +9,86 @@ import StreamingPreferences 1.0
 import SystemProperties 1.0
 import SdlGamepadKeyNavigation 1.0
 
-CenteredGridView {
+Flickable {
+    id: pcView
+
     property ComputerModel computerModel : createModel()
 
-    id: pcGrid
+    // The PC used last gets the big screen
+    property int heroIndex: 0
+
+    // Layout. With enough room, the first two other PCs go beside the big screen.
+    readonly property int count: screens.count
+    readonly property real margin: Math.max(24, (width - 1360) / 2)
+    readonly property real gap: 28
+    readonly property real space: width - 2 * margin
+    readonly property bool hasSide: count > 1 && space >= 760
+    readonly property real sideWidth: hasSide ? Math.min((space - gap) * 0.36, 420) : 0
+    readonly property real heroWidth: Math.min(hasSide ? space - gap - sideWidth : space, 940,
+                                               Math.max(320, (height - 150) * 16 / 9))
+    readonly property int columns: Math.max(1, Math.floor((space + gap) / (240 + gap)))
+    readonly property real tileWidth: Math.min((space - (columns - 1) * gap) / columns, 420)
+    readonly property real tileHeight: tileWidth * 9 / 16 + 56
+    readonly property real sideTileWidth: Math.min(sideWidth, (heroWidth * 9 / 16 + 72 - gap / 2 - 112) / 2 * 16 / 9)
+    readonly property real sideTileHeight: sideTileWidth * 9 / 16 + 56
+    readonly property real heroHeight: heroWidth * 9 / 16 + 72
+    readonly property int sideCount: hasSide ? 2 : 0
+    readonly property int rows: Math.ceil(Math.max(0, count - 1 - sideCount) / columns)
+    readonly property real groupWidth: hasSide ? heroWidth + gap + sideTileWidth : heroWidth
+    readonly property real startX: rows > 0 ? margin : (width - groupWidth) / 2
+
     focus: true
     activeFocusOnTab: true
-    topMargin: 20
-    bottomMargin: 5
-    cellWidth: 310; cellHeight: 330;
-    objectName: qsTr("Computers")
+    contentWidth: width
+    contentHeight: 28 + heroHeight + rows * (tileHeight + gap) + 28
+    boundsBehavior: Flickable.StopAtBounds
+    objectName: qsTr("Your PCs")
 
-    Component.onCompleted: {
-        // Don't show any highlighted item until interacting with them.
-        // We do this here instead of onActivated to avoid losing the user's
-        // selection when backing out of a different page of the app.
-        currentIndex = -1
+    // Position in the layout: 0 is the big screen, then the others in their usual order
+    function placeOf(index) {
+        return index === heroIndex ? 0 : (index < heroIndex ? index + 1 : index)
+    }
+
+    function indexAt(place) {
+        return place === 0 ? heroIndex : (place <= heroIndex ? place - 1 : place)
+    }
+
+    function focusPlace(place, reason) {
+        if (place < 0) {
+            // Above the first PC is the toolbar
+            settingsButton.forceActiveFocus(Qt.TabFocusReason)
+        }
+        else if (place < count) {
+            var item = screens.itemAt(indexAt(place))
+            item.forceActiveFocus(reason === undefined ? Qt.TabFocusReason : reason)
+            if (item.y < contentY) {
+                contentY = Math.max(0, item.y - 28)
+            }
+            else if (item.y + item.height > contentY + height) {
+                contentY = item.y + item.height - height + 28
+            }
+        }
+    }
+
+    function updateScreens() {
+        computerModel.refresh()
+        heroIndex = computerModel.getMostRecentIndex()
+    }
+
+    onActiveFocusChanged: {
+        if (activeFocus && count > 0) {
+            // The outline is only useful without a mouse
+            focusPlace(0, SdlGamepadKeyNavigation.getConnectedGamepads() > 0 ? Qt.TabFocusReason : Qt.OtherFocusReason)
+        }
+    }
+
+    Keys.onPressed: function(event) {
+        // The number on each screen opens it
+        var number = event.key - Qt.Key_1
+        if (event.modifiers === Qt.NoModifier && number >= 0 && number < 9 && number < count) {
+            screens.itemAt(number).open()
+            event.accepted = true
+        }
     }
 
     // Note: Any initialization done here that is critical for streaming must
@@ -34,14 +98,18 @@ CenteredGridView {
         // Setup signals on CM
         ComputerManager.computerAddCompleted.connect(addComplete)
 
-        // Highlight the first item if a gamepad is connected
-        if (currentIndex === -1 && SdlGamepadKeyNavigation.getConnectedGamepads() > 0) {
-            currentIndex = 0
-        }
+        // A stream may just have ended
+        updateScreens()
     }
 
     StackView.onDeactivating: {
         ComputerManager.computerAddCompleted.disconnect(addComplete)
+    }
+
+    Connections {
+        target: computerModel
+        function onModelReset() { heroIndex = computerModel.getMostRecentIndex() }
+        function onRowsRemoved() { heroIndex = computerModel.getMostRecentIndex() }
     }
 
     function pairingComplete(error)
@@ -81,221 +149,156 @@ CenteredGridView {
 
     function createModel()
     {
-        var model = Qt.createQmlObject('import ComputerModel 1.0; ComputerModel {}', pcGrid, '')
+        var model = Qt.createQmlObject('import ComputerModel 1.0; ComputerModel {}', pcView, '')
         model.initialize(ComputerManager)
         model.pairingCompleted.connect(pairingComplete)
         model.connectionTestCompleted.connect(testConnectionDialog.connectionTestComplete)
         return model
     }
 
-    Row {
-        anchors.centerIn: parent
-        spacing: 5
-        visible: pcGrid.count === 0
-
-        BusyIndicator {
-            id: searchSpinner
-            visible: StreamingPreferences.enableMdns
-            running: visible
+    // Opens the PC's desktop, or whatever is already running there
+    function openPc(index, uuid, name)
+    {
+        if (pcView.StackView.status !== StackView.Active) {
+            return
         }
 
-        Label {
-            height: searchSpinner.height
-            elide: Label.ElideRight
-            text: StreamingPreferences.enableMdns ? qsTr("Searching for compatible hosts on your local network...")
-                                                  : qsTr("Automatic PC discovery is disabled. Add your PC manually.")
-            font.pointSize: 20
-            verticalAlignment: Text.AlignVCenter
-            wrapMode: Text.Wrap
+        var appName = computerModel.getDefaultAppName(index)
+        if (!appName) {
+            openApps(uuid, name, false)
+            return
+        }
+
+        var component = Qt.createComponent("StreamSegue.qml")
+        stackView.push(component, {
+                           "appName": name,
+                           "session": computerModel.createDefaultSession(index)
+                       })
+    }
+
+    function openApps(uuid, name, showHidden)
+    {
+        if (pcView.StackView.status !== StackView.Active) {
+            return
+        }
+
+        var component = Qt.createComponent("AppView.qml")
+        // showGames keeps the app list open instead of launching the direct launch app
+        stackView.push(component, {"computerUuid": uuid, "objectName": name, "showGames": true, "showHiddenGames": showHidden})
+    }
+
+    function startPairing(index)
+    {
+        if (!pairDialog.pairingInProgress) {
+            var pin = computerModel.generatePinString()
+
+            // Kick off pairing in the background
+            computerModel.pairComputer(index, pin)
+
+            // Display the pairing dialog
+            pairDialog.pin = pin
+            pairDialog.open()
         }
     }
 
-    model: computerModel
+    Column {
+        width: Math.min(parent.width - 48, 460)
+        x: (pcView.width - width) / 2
+        y: Math.max(40, (pcView.height - height) / 2 - 30)
+        spacing: 14
+        visible: pcView.count === 0
 
-    delegate: NavigableItemDelegate {
-        width: 300; height: 320;
-        grid: pcGrid
-
-        property alias pcContextMenu : pcContextMenuLoader.item
-
-        Image {
-            id: pcIcon
-            anchors.horizontalCenter: parent.horizontalCenter
-            source: "qrc:/res/desktop_windows-48px.svg"
-            sourceSize {
-                width: 200
-                height: 200
-            }
-        }
-
-        Image {
-            // TODO: Tooltip
-            id: stateIcon
-            anchors.horizontalCenter: pcIcon.horizontalCenter
-            anchors.verticalCenter: pcIcon.verticalCenter
-            anchors.verticalCenterOffset: !model.online ? -18 : -16
-            visible: !model.statusUnknown && (!model.online || !model.paired)
-            source: !model.online ? "qrc:/res/warning_FILL1_wght300_GRAD200_opsz24.svg" : "qrc:/res/baseline-lock-24px.svg"
-            sourceSize {
-                width: !model.online ? 75 : 70
-                height: !model.online ? 75 : 70
-            }
-        }
-
-        BusyIndicator {
-            id: statusUnknownSpinner
-            anchors.horizontalCenter: pcIcon.horizontalCenter
-            anchors.verticalCenter: pcIcon.verticalCenter
-            anchors.verticalCenterOffset: -15
-            width: 75
-            height: 75
-            visible: model.statusUnknown
-            running: visible
-        }
-
-        Label {
-            id: pcNameText
-            text: model.name
-            textFormat: Text.PlainText
-
+        Text {
             width: parent.width
-            anchors.top: pcIcon.bottom
-            anchors.bottom: parent.bottom
-            font.pointSize: 30
-            horizontalAlignment: Text.AlignHCenter
+            text: StreamingPreferences.enableMdns ? qsTr("Looking for PCs on your network") : qsTr("Add your first PC")
+            color: Theme.mist
+            font.family: Theme.font
+            font.pixelSize: 26
             wrapMode: Text.Wrap
-            elide: Text.ElideRight
         }
 
-        // Display a tooltip with the full name if it's truncated
-        ToolTip.text: model.name
-        ToolTip.delay: 1000
-        ToolTip.timeout: 5000
-        ToolTip.visible: (hovered || highlighted) && pcNameText.truncated
-
-        Loader {
-            id: pcContextMenuLoader
-            asynchronous: true
-            sourceComponent: NavigableMenu {
-                id: pcContextMenu
-                initiator: pcContextMenuLoader.parent
-                MenuItem {
-                    text: qsTr("PC Status: %1").arg(model.online ? qsTr("Online") : qsTr("Offline"))
-                    font.bold: true
-                    enabled: false
-                }
-                NavigableMenuItem {
-                    text: qsTr("View All Apps")
-                    onTriggered: {
-                        if (pcGrid.StackView.status !== StackView.Active) {
-                            return
-                        }
-
-                        var component = Qt.createComponent("AppView.qml")
-                        stackView.push(component, {"computerUuid": model.uuid, "objectName": model.name, "showHiddenGames": true})
-                    }
-                    visible: model.online && model.paired
-                }
-                NavigableMenuItem {
-                    text: qsTr("Wake PC")
-                    onTriggered: computerModel.wakeComputer(index)
-                    visible: !model.online && model.wakeable
-                }
-                NavigableMenuItem {
-                    text: qsTr("Test Network")
-                    onTriggered: {
-                        computerModel.testConnectionForComputer(index)
-                        testConnectionDialog.open()
-                    }
-                }
-
-                NavigableMenuItem {
-                    text: qsTr("Rename PC")
-                    onTriggered: {
-                        renamePcDialog.pcUuid = model.uuid
-                        renamePcDialog.originalName = model.name
-                        renamePcDialog.open()
-                    }
-                }
-                NavigableMenuItem {
-                    text: qsTr("Delete PC")
-                    onTriggered: {
-                        deletePcDialog.pcUuid = model.uuid
-                        deletePcDialog.pcName = model.name
-                        deletePcDialog.open()
-                    }
-                }
-                NavigableMenuItem {
-                    text: qsTr("View Details")
-                    onTriggered: {
-                        showPcDetailsDialog.pcDetails = model.details
-                        showPcDetailsDialog.open()
-                    }
-                }
-            }
+        Text {
+            width: parent.width
+            text: qsTr("PCs that run Sunshine appear here by themselves. If yours is somewhere else, for example on Tailscale, add it by its address.")
+            color: Theme.dim
+            font.family: Theme.font
+            font.pixelSize: 15
+            lineHeight: 1.3
+            wrapMode: Text.Wrap
         }
 
-        onClicked: {
-            if (pcGrid.StackView.status !== StackView.Active) {
-                return
-            }
+        PcButton {
+            text: qsTr("Add PC")
+            primary: true
+            onClicked: addPcDialog.open()
+        }
+    }
 
-            if (model.online) {
+    Timer {
+        id: clock
+        property double now: Date.now()
+        interval: 30000
+        repeat: true
+        running: pcView.visible
+        triggeredOnStart: true
+        onTriggered: now = Date.now()
+    }
+
+    Repeater {
+        id: screens
+        model: computerModel
+
+        delegate: PcScreen {
+            readonly property int place: pcView.placeOf(index)
+            readonly property int tile: place - 1 - pcView.sideCount
+
+            number: index + 1
+            now: clock.now
+            big: place === 0
+            x: place === 0 ? pcView.startX
+                           : tile < 0 ? pcView.startX + pcView.heroWidth + pcView.gap
+                                      : pcView.margin + (tile % pcView.columns) * (pcView.tileWidth + pcView.gap)
+            y: place === 0 ? 28
+                           : tile < 0 ? 28 + (place - 1) * (pcView.sideTileHeight + pcView.gap / 2)
+                                      : 28 + pcView.heroHeight + pcView.gap + Math.floor(tile / pcView.columns) * (pcView.tileHeight + pcView.gap)
+            width: place === 0 ? pcView.heroWidth : tile < 0 ? pcView.sideTileWidth : pcView.tileWidth
+
+            onMoveFocus: function(step) { pcView.focusPlace(place + step) }
+
+            onOpenRequested: {
                 if (!model.serverSupported) {
                     errorDialog.text = qsTr("The version of GeForce Experience on %1 is not supported by this build of Moonlight. You must update Moonlight to stream from %1.").arg(model.name)
                     errorDialog.helpText = ""
                     errorDialog.open()
                 }
                 else if (model.paired) {
-                    // go to game view
-                    var component = Qt.createComponent("AppView.qml")
-                    stackView.push(component, {"computerUuid": model.uuid, "objectName": model.name})
+                    pcView.openPc(index, model.uuid, model.name)
                 }
-                else if (!pairDialog.pairingInProgress) {
-                    var pin = computerModel.generatePinString()
-
-                    // Kick off pairing in the background
-                    computerModel.pairComputer(index, pin)
-
-                    // Display the pairing dialog
-                    pairDialog.pin = pin
-                    pairDialog.open()
+                else {
+                    pcView.startPairing(index)
                 }
-            } else if (!model.online) {
-                // Using open() here because it may be activated by keyboard
-                pcContextMenu.open()
             }
-        }
-
-        onPressAndHold: {
-            // popup() ensures the menu appears under the mouse cursor
-            if (pcContextMenu.popup) {
-                pcContextMenu.popup()
+            onWakeRequested: computerModel.wakeComputer(index)
+            onAppsRequested: function(showHidden) { pcView.openApps(model.uuid, model.name, showHidden) }
+            onPictureToggled: computerModel.setPictureEnabled(model.uuid, !model.pictureEnabled)
+            onTestRequested: {
+                computerModel.testConnectionForComputer(index)
+                testConnectionDialog.open()
             }
-            else {
-                // Qt 5.9 doesn't have popup()
-                pcContextMenu.open()
+            onRenameRequested: {
+                renamePcDialog.pcUuid = model.uuid
+                renamePcDialog.originalName = model.name
+                renamePcDialog.open()
             }
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            acceptedButtons: Qt.RightButton;
-            onClicked: {
-                parent.pressAndHold()
+            onRemoveRequested: {
+                deletePcDialog.pcUuid = model.uuid
+                deletePcDialog.pcName = model.name
+                deletePcDialog.open()
             }
-        }
-
-        Keys.onMenuPressed: {
-            // We must use open() here so the menu is positioned on
-            // the ItemDelegate and not where the mouse cursor is
-            pcContextMenu.open()
-        }
-
-        Keys.onDeletePressed: {
-            deletePcDialog.pcUuid = model.uuid
-            deletePcDialog.pcName = model.name
-            deletePcDialog.open()
+            onDetailsRequested: {
+                showPcDetailsDialog.pcDetails = model.details
+                showPcDetailsDialog.open()
+            }
         }
     }
 

@@ -10,6 +10,7 @@ QString Path::s_CacheDir;
 QString Path::s_LogDir;
 QString Path::s_BoxArtCacheDir;
 QString Path::s_QmlCacheDir;
+QString Path::s_PreviewDir;
 
 QString Path::getLogDir()
 {
@@ -21,6 +22,12 @@ QString Path::getBoxArtCacheDir()
 {
     Q_ASSERT(!s_BoxArtCacheDir.isEmpty());
     return s_BoxArtCacheDir;
+}
+
+QString Path::getPreviewDir()
+{
+    Q_ASSERT(!s_PreviewDir.isEmpty());
+    return s_PreviewDir;
 }
 
 QString Path::getQmlCacheDir()
@@ -108,6 +115,7 @@ void Path::initialize(bool portable)
         s_LogDir = QDir::currentPath();
         s_BoxArtCacheDir = QDir::currentPath() + "/boxart";
         s_QmlCacheDir = QDir::currentPath() + "/qmlcache";
+        s_PreviewDir = QDir::currentPath() + "/previews";
 
         // In order for the If-Modified-Since logic to work in MappingFetcher,
         // the cache directory must be different than the current directory.
@@ -124,5 +132,6 @@ void Path::initialize(bool portable)
         s_CacheDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
         s_BoxArtCacheDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/boxart";
         s_QmlCacheDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/qmlcache";
+        s_PreviewDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/previews";
     }
 }

@@ -2,6 +2,7 @@ import QtQuick 2.0
 import QtQuick.Controls 2.2
 import QtQuick.Window 2.2
 
+import ComputerManager 1.0
 import SdlGamepadKeyNavigation 1.0
 import Session 1.0
 import SystemProperties 1.0
@@ -60,8 +61,31 @@ Item {
         window.visible = true
     }
 
+    // Starts the stream that the user picked in the stream menu, if any
+    function startNextSession()
+    {
+        var nextSession = session.createNextSession()
+        if (!nextSession) {
+            return false
+        }
+
+        // Show the progress in our window
+        window.visible = true
+
+        window.replaceStream({
+                                 "appName": nextSession.getComputerName(),
+                                 "session": nextSession,
+                                 "quitAfter": quitAfter
+                             })
+        return true
+    }
+
     function sessionFinished(portTestResult)
     {
+        if (!streamSegueErrorDialog.text && startNextSession()) {
+            return
+        }
+
         if (portTestResult !== 0 && portTestResult !== -1 && streamSegueErrorDialog.text) {
             streamSegueErrorDialog.text += "\n\n" + qsTr("This PC's Internet connection is blocking Moonlight. Streaming over the Internet may not work while connected to this network.")
         }
@@ -123,6 +147,11 @@ Item {
         session.quitStarting.connect(quitStarting)
         session.sessionFinished.connect(sessionFinished)
 
+        // For the list of PCs in the stream menu. Streams from the command line are about one PC.
+        if (isGuiLaunch) {
+            session.setComputerManager(ComputerManager)
+        }
+
         // Ensure the SystemProperties async thread is finished,
         // since it may currently be using the SDL video subsystem
         SystemProperties.waitForAsyncLoad()
@@ -154,8 +183,10 @@ Item {
             // in the hintText control itself to synchronize
             // with Session.exec() which requires no concurrent
             // gamepad usage.
-            hintText.text = qsTr("Tip:") + " " + qsTr("Press %1 to disconnect your session").arg(SdlGamepadKeyNavigation.getConnectedGamepads() > 0 ?
-                                                  qsTr("Start+Select+L1+R1") : qsTr("Ctrl+Alt+Shift+Q"))
+            hintText.text = qsTr("Tip:") + " " + (SdlGamepadKeyNavigation.getConnectedGamepads() > 0 || Qt.platform.os !== "windows" ?
+                                                      qsTr("Press %1 to disconnect your session").arg(SdlGamepadKeyNavigation.getConnectedGamepads() > 0 ?
+                                                          qsTr("Start+Select+L1+R1") : qsTr("Ctrl+Alt+Shift+Q")) :
+                                                      qsTr("Press %1 for the menu").arg("Ctrl+Alt+Shift+Space"))
 
             // Stop GUI gamepad usage now
             SdlGamepadKeyNavigation.disable()

@@ -652,3 +652,24 @@ bool NvComputer::update(const NvComputer& that)
 
     return changed;
 }
+
+NvApp NvComputer::getDefaultApp() const
+{
+    NvApp directLaunchApp, desktopApp;
+    for (const NvApp& app : std::as_const(appList)) {
+        if (currentGameId != 0) {
+            if (app.id == currentGameId) {
+                return app;
+            }
+        }
+        else if (app.directLaunch) {
+            directLaunchApp = app;
+        }
+        else if (app.name.compare("Desktop", Qt::CaseInsensitive) == 0) {
+            desktopApp = app;
+        }
+    }
+
+    // The user chose the direct launch app, so it goes first
+    return directLaunchApp.isInitialized() ? directLaunchApp : desktopApp;
+}

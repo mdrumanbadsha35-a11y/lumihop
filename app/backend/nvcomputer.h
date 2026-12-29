@@ -89,6 +89,11 @@ public:
     QVector<NvAddress>
     uniqueAddresses() const;
 
+    // What opens when the user picks this PC: whatever is running there, or else its desktop.
+    // Not initialized if there is neither. Caller must hold lock.
+    NvApp
+    getDefaultApp() const;
+
     void
     serialize(QSettings& settings, bool serializeApps) const;
 

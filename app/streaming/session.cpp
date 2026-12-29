@@ -5,6 +5,7 @@
 
 #include <Limelight.h>
 #include "SDL_compat.h"
+#include "backend/pcpreview.h"
 #include "utils.h"
 
 #ifdef HAVE_FFMPEG
@@ -66,11 +67,21 @@ CONNECTION_LISTENER_CALLBACKS Session::k_ConnCallbacks = {
     Session::clRumbleTriggers,
     Session::clSetMotionEventState,
     Session::clSetControllerLED,
-    Session::clSetAdaptiveTriggers
+    Session::clSetAdaptiveTriggers,
+    Session::clClipboardText
 };
 
 Session* Session::s_ActiveSession;
 QSemaphore Session::s_ActiveSessionSemaphore(1);
+int Session::s_Quality = 0;
+
+// Share of the bitrate setting for each quality of the stream menu
+static const int k_QualityPercent[] = { 100, 50, 20 };
+
+static int bitrateForQuality(int fullBitrateKbps, int quality)
+{
+    return qMax(500, fullBitrateKbps * k_QualityPercent[quality] / 100);
+}
 
 static void drainPendingSessionEvents()
 {
@@ -264,6 +275,11 @@ void Session::clSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g
     setControllerLEDEvent.user.data1 = (void*)(uintptr_t)controllerNumber;
     setControllerLEDEvent.user.data2 = (void*)(uintptr_t)(r << 16 | g << 8 | b);
     SDL_PushEvent(&setControllerLEDEvent);
+}
+
+void Session::clClipboardText(const char* text, uint32_t length)
+{
+    s_ActiveSession->m_ClipboardSync.setRemoteText(text, length);
 }
 
 void Session::clSetAdaptiveTriggers(uint16_t controllerNumber, uint8_t eventFlags, uint8_t typeLeft, uint8_t typeRight, uint8_t *left, uint8_t *right){
@@ -597,6 +613,11 @@ Session::Session(QSharedPointer<NvComputer> computer, NvApp& app, StreamingPrefe
       m_UnexpectedTermination(true), // Failure prior to streaming is unexpected
       m_TerminationErrorCode(0),
       m_InputHandler(nullptr),
+      m_StreamMenuHadCapture(false),
+      m_StreamMenuRefreshTime(0),
+      m_PreviewCaptured(false),
+      m_ComputerManager(nullptr),
+      m_FullBitrateKbps(0),
       m_MouseEmulationRefCount(0),
       m_FlushingWindowEventsRef(0),
       m_ShouldExit(false),
@@ -1307,6 +1328,7 @@ private:
         // Only quit the running app if our session terminated gracefully
         bool shouldQuit =
                 !m_Session->m_UnexpectedTermination &&
+                m_Session->m_NextComputerUuid.isEmpty() &&
                 m_Session->m_Preferences->quitAppAfter;
 
         // The video decoder must already be destroyed, since it could
@@ -1584,6 +1606,240 @@ void Session::updateOptimalWindowDisplayMode()
     SDL_SetWindowDisplayMode(m_Window, &bestMode);
 }
 
+void Session::setComputerManager(ComputerManager* computerManager)
+{
+    m_ComputerManager = computerManager;
+}
+
+QString Session::getComputerName()
+{
+    QReadLocker lock(&m_Computer->lock);
+    return m_Computer->name;
+}
+
+Session* Session::createNextSession()
+{
+    if (m_NextComputerUuid.isEmpty()) {
+        return nullptr;
+    }
+
+    if (m_NextComputerUuid == m_Computer->uuid) {
+        return new Session(m_Computer, m_App, m_Preferences);
+    }
+
+    if (m_ComputerManager != nullptr) {
+        const auto computers = m_ComputerManager->getComputers();
+        for (const QSharedPointer<NvComputer>& computer : computers) {
+            QReadLocker lock(&computer->lock);
+            if (computer->uuid == m_NextComputerUuid) {
+                NvApp app = computer->getDefaultApp();
+                lock.unlock();
+                return app.isInitialized() ? new Session(computer, app, m_Preferences) : nullptr;
+            }
+        }
+    }
+    return nullptr;
+}
+
+StreamMenu::Content Session::getStreamMenuContent()
+{
+    StreamMenu::Content content;
+
+    if (m_ComputerManager != nullptr) {
+        // The numbers are the same as on the home screen, so count PCs that we skip too
+        const auto computers = m_ComputerManager->getComputers();
+        for (int i = 0; i < computers.size(); i++) {
+            const QSharedPointer<NvComputer>& computer = computers[i];
+            QReadLocker lock(&computer->lock);
+            bool current = computer == m_Computer;
+            if (current || (computer->pairState != NvComputer::PS_NOT_PAIRED && computer->getDefaultApp().isInitialized())) {
+                content.pcs.append({ computer->uuid, computer->name, i + 1, current,
+                                     computer->state == NvComputer::CS_ONLINE && computer->pairState == NvComputer::PS_PAIRED });
+            }
+        }
+    }
+
+    content.clipboardAvailable = m_ClipboardSync.isRunning();
+    content.clipboardOn = m_Preferences->clipboardSync;
+    content.quality = s_Quality;
+    for (int i = 0; i < 3; i++) {
+        content.megabits[i] = qMax(1, qRound(bitrateForQuality(m_FullBitrateKbps, i) / 1000.0));
+    }
+    content.fullScreen = (SDL_GetWindowFlags(m_Window) & m_FullScreenFlag) != 0;
+
+    content.closesApp = m_Preferences->quitAppAfter;
+
+    int height;
+    SDL_GetWindowSize(m_Window, &content.width, &height);
+
+    float dpi;
+    if (SDL_GetDisplayDPI(qMax(0, SDL_GetWindowDisplayIndex(m_Window)), &dpi, nullptr, nullptr) == 0) {
+        content.scale = qBound(1.0, dpi / 96.0, 3.0);
+    }
+    return content;
+}
+
+void Session::openStreamMenu()
+{
+    if (m_StreamMenu.isOpen()) {
+        return;
+    }
+
+    // The picture for the home screen shouldn't have the menu in it
+    PcPreview::capture(m_Computer->uuid, m_Window);
+    m_PreviewCaptured = true;
+
+    // From now on, the keyboard and mouse belong to the menu
+    m_InputHandler->raiseAllKeys();
+    m_InputHandler->releaseAllEmulatedMouseButtons();
+    m_StreamMenuHadCapture = m_InputHandler->isCaptureActive();
+    m_InputHandler->setCaptureActive(false);
+
+    // Find out which PCs are online right now
+    if (m_ComputerManager != nullptr) {
+        m_ComputerManager->startPolling();
+    }
+
+    m_StreamMenu.open(getStreamMenuContent());
+    m_StreamMenuRefreshTime = SDL_GetTicks();
+    m_OverlayManager.setMenuImage(m_StreamMenu.draw());
+}
+
+void Session::closeStreamMenu()
+{
+    if (!m_StreamMenu.isOpen()) {
+        return;
+    }
+
+    m_StreamMenu.close();
+    m_OverlayManager.setMenuImage(QImage());
+
+    if (m_ComputerManager != nullptr) {
+        m_ComputerManager->stopPollingAsync();
+    }
+    if (m_StreamMenuHadCapture) {
+        m_InputHandler->setCaptureActive(true);
+    }
+
+    // The stream goes on, so there will be a newer picture
+    m_PreviewCaptured = false;
+}
+
+void Session::refreshStreamMenu()
+{
+    m_StreamMenuRefreshTime = SDL_GetTicks();
+    if (m_StreamMenu.update(getStreamMenuContent())) {
+        m_OverlayManager.setMenuImage(m_StreamMenu.draw());
+    }
+}
+
+bool Session::handleStreamMenuEvent(const SDL_Event& event)
+{
+    if (!m_StreamMenu.isOpen()) {
+        return false;
+    }
+
+    // PCs may come online, and the window may change its size
+    if (SDL_TICKS_PASSED(SDL_GetTicks(), m_StreamMenuRefreshTime + 500)) {
+        refreshStreamMenu();
+    }
+
+    switch (event.type) {
+    case SDL_KEYDOWN:
+        if ((event.key.keysym.mod & KMOD_CTRL) && (event.key.keysym.mod & KMOD_ALT) && (event.key.keysym.mod & KMOD_SHIFT)) {
+            switch (event.key.keysym.sym) {
+            case SDLK_LCTRL: case SDLK_RCTRL: case SDLK_LALT: case SDLK_RALT: case SDLK_LSHIFT: case SDLK_RSHIFT:
+                return true;
+            case SDLK_SPACE:
+                if (!event.key.repeat) {
+                    closeStreamMenu();
+                }
+                return true;
+            default:
+                // Another shortcut
+                closeStreamMenu();
+                return false;
+            }
+        }
+        performStreamMenuAction(m_StreamMenu.handleKey(event.key.keysym));
+        return true;
+
+    case SDL_MOUSEMOTION:
+        performStreamMenuAction(m_StreamMenu.handleMouseMove(event.motion.x, event.motion.y));
+        return true;
+
+    case SDL_MOUSEBUTTONUP:
+        // Not when it goes down, or the PC would get the other half of the click
+        if (event.button.button == SDL_BUTTON_LEFT) {
+            performStreamMenuAction(m_StreamMenu.handleClick(event.button.x, event.button.y));
+        }
+        return true;
+
+    case SDL_KEYUP:
+    case SDL_MOUSEBUTTONDOWN:
+    case SDL_MOUSEWHEEL:
+    case SDL_FINGERDOWN:
+    case SDL_FINGERMOTION:
+    case SDL_FINGERUP:
+        return true;
+
+    default:
+        return false;
+    }
+}
+
+void Session::performStreamMenuAction(const StreamMenu::Result& result)
+{
+    switch (result.action) {
+    case StreamMenu::Action::None:
+        break;
+
+    case StreamMenu::Action::Redraw:
+        m_OverlayManager.setMenuImage(m_StreamMenu.draw());
+        break;
+
+    case StreamMenu::Action::Close:
+        closeStreamMenu();
+        break;
+
+    case StreamMenu::Action::ToggleClipboard:
+        // Saved right away, because whoever turns this off for privacy expects it to stay off
+        m_Preferences->clipboardSync = !m_Preferences->clipboardSync;
+        m_Preferences->save();
+        m_ClipboardSync.setActive(m_Preferences->clipboardSync);
+        refreshStreamMenu();
+        break;
+
+    case StreamMenu::Action::SetQuality:
+        s_Quality = result.quality;
+        leaveForNextStream(m_Computer->uuid);
+        break;
+
+    case StreamMenu::Action::SwitchPc:
+        leaveForNextStream(result.uuid);
+        break;
+
+    case StreamMenu::Action::ToggleFullScreen:
+        closeStreamMenu();
+        toggleFullscreen();
+        break;
+
+    case StreamMenu::Action::Leave:
+        leaveForNextStream(QString());
+        break;
+    }
+}
+
+void Session::leaveForNextStream(const QString& computerUuid)
+{
+    m_NextComputerUuid = computerUuid;
+
+    SDL_Event event = {};
+    event.type = SDL_QUIT;
+    event.quit.timestamp = SDL_GetTicks();
+    SDL_PushEvent(&event);
+}
+
 void Session::toggleFullscreen()
 {
     bool fullScreen = !(SDL_GetWindowFlags(m_Window) & m_FullScreenFlag);
@@ -1715,6 +1971,13 @@ bool Session::startConnectionAsync()
         return false;
     }
 
+    {
+        // Polling is stopped while we stream, so nobody else notices that the app runs now.
+        // The next stream to this PC needs to know, or it would try to launch it again.
+        QWriteLocker lock(&m_Computer->lock);
+        m_Computer->currentGameId = m_App.id;
+    }
+
     QByteArray hostnameStr = m_Computer->activeAddress.address().toUtf8();
     QByteArray siAppVersion = m_Computer->appVersion.toUtf8();
 
@@ -1800,13 +2063,34 @@ bool Session::startConnectionAsync()
         }
     }
 
-    int err = LiStartConnection(&hostInfo, &m_StreamConfig, &k_ConnCallbacks,
+    m_FullBitrateKbps = m_StreamConfig.bitrate;
+    m_StreamConfig.bitrate = bitrateForQuality(m_FullBitrateKbps, s_Quality);
+
+    // The stream menu can turn the clipboard on later, so always ask for it.
+    // Nothing is sent in either direction until m_ClipboardSync is active.
+    CONNECTION_LISTENER_CALLBACKS connCallbacks = k_ConnCallbacks;
+    if (!ClipboardSync::isSupported()) {
+        connCallbacks.clipboardText = nullptr;
+    }
+
+    int err = LiStartConnection(&hostInfo, &m_StreamConfig, &connCallbacks,
                                 &m_VideoCallbacks, &m_AudioCallbacks,
                                 NULL, 0, NULL, 0);
     if (err != 0) {
         // We already displayed an error dialog in the stage failure
         // listener.
         return false;
+    }
+
+    if (connCallbacks.clipboardText != nullptr) {
+        if (LiGetHostFeatureFlags() & LI_FF_CLIPBOARD_TEXT) {
+            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Clipboard synchronization is %s", m_Preferences->clipboardSync ? "on" : "off");
+            m_ClipboardSync.setActive(m_Preferences->clipboardSync);
+            m_ClipboardSync.start();
+        }
+        else {
+            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "The host doesn't support clipboard synchronization, or it is turned off there");
+        }
     }
 
     emit connectionStarted();
@@ -1883,6 +2167,9 @@ void Session::dispatchDeferredCleanup()
     // spawn new termination callbacks before LiStopConnection() runs.
     LiInterruptConnection();
 
+    // This must happen before LiStopConnection(), because it sends to the host
+    m_ClipboardSync.stop();
+
     // Destroy the input handler now. This must be destroyed
     // before allowing the UI to continue execution or it could
     // interfere with SdlGamepadKeyNavigation.
@@ -1926,6 +2213,8 @@ void Session::exec()
         dispatchDeferredCleanup();
         return;
     }
+
+    PcPreview::markUsed(m_Computer->uuid);
 
     // Pump the Qt event loop one last time before we create our SDL window
     // This is sometimes necessary for the QML code to process any signals
@@ -2132,6 +2421,10 @@ void Session::exec()
             continue;
         }
 #endif
+        if (handleStreamMenuEvent(event)) {
+            continue;
+        }
+
         switch (event.type) {
         case SDL_QUIT:
             SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
@@ -2451,6 +2744,12 @@ void Session::exec()
     }
 
 DispatchDeferredCleanup:
+    // The home screen shows how each PC looked at the end of its last stream
+    if (!m_UnexpectedTermination && !m_PreviewCaptured) {
+        PcPreview::capture(m_Computer->uuid, m_Window);
+    }
+    closeStreamMenu();
+
     // Switch back to synchronous logging mode
     StreamUtils::exitAsyncLoggingMode();
 

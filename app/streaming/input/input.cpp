@@ -134,6 +134,15 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
     m_SpecialKeyCombos[KeyComboToggleKeyboardGrab].scanCode = SDL_SCANCODE_K;
     m_SpecialKeyCombos[KeyComboToggleKeyboardGrab].enabled = WMUtils::isRunningDesktopEnvironment();
 
+    m_SpecialKeyCombos[KeyComboStreamMenu].keyCombo = KeyComboStreamMenu;
+    m_SpecialKeyCombos[KeyComboStreamMenu].keyCode = SDLK_SPACE;
+    m_SpecialKeyCombos[KeyComboStreamMenu].scanCode = SDL_SCANCODE_SPACE;
+#ifdef Q_OS_WIN32
+    m_SpecialKeyCombos[KeyComboStreamMenu].enabled = true;
+#else
+    m_SpecialKeyCombos[KeyComboStreamMenu].enabled = false;
+#endif
+
     m_OldIgnoreDevices = SDL_GetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES);
     m_OldIgnoreDevicesExcept = SDL_GetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT);
 

@@ -1,4 +1,5 @@
 #include "computermodel.h"
+#include "backend/pcpreview.h"
 
 #include <QRunnable>
 #include <QThreadPool>
@@ -85,6 +86,12 @@ QVariant ComputerModel::data(const QModelIndex& index, int role) const
     }
     case UuidRole:
         return computer->uuid;
+    case LastUsedRole:
+        return PcPreview::lastUsed(computer->uuid);
+    case PictureRole:
+        return PcPreview::pictureUrl(computer->uuid);
+    case PictureEnabledRole:
+        return PcPreview::isEnabled(computer->uuid);
     default:
         return QVariant();
     }
@@ -114,6 +121,9 @@ QHash<int, QByteArray> ComputerModel::roleNames() const
     names[ServerSupportedRole] = "serverSupported";
     names[DetailsRole] = "details";
     names[UuidRole] = "uuid";
+    names[LastUsedRole] = "lastUsed";
+    names[PictureRole] = "picture";
+    names[PictureEnabledRole] = "pictureEnabled";
 
     return names;
 }
@@ -138,6 +148,56 @@ Session* ComputerModel::createSessionForCurrentGame(int computerIndex)
     return nullptr;
 }
 
+NvApp ComputerModel::findDefaultApp(int computerIndex)
+{
+    if (computerIndex < 0 || computerIndex >= m_Computers.count()) {
+        return NvApp();
+    }
+
+    QSharedPointer<NvComputer> computer = m_Computers[computerIndex];
+    QReadLocker lock(&computer->lock);
+
+    return computer->getDefaultApp();
+}
+
+QString ComputerModel::getDefaultAppName(int computerIndex)
+{
+    return findDefaultApp(computerIndex).name;
+}
+
+Session* ComputerModel::createDefaultSession(int computerIndex)
+{
+    NvApp app = findDefaultApp(computerIndex);
+    return app.isInitialized() ? new Session(m_Computers[computerIndex], app) : nullptr;
+}
+
+int ComputerModel::getMostRecentIndex()
+{
+    int recentIndex = 0;
+    qint64 recentTime = 0;
+    for (int i = 0; i < m_Computers.count(); i++) {
+        qint64 time = PcPreview::lastUsed(m_Computers[i]->uuid);
+        if (time > recentTime) {
+            recentIndex = i;
+            recentTime = time;
+        }
+    }
+    return recentIndex;
+}
+
+void ComputerModel::setPictureEnabled(QString uuid, bool enabled)
+{
+    PcPreview::setEnabled(uuid, enabled);
+    refresh();
+}
+
+void ComputerModel::refresh()
+{
+    if (!m_Computers.isEmpty()) {
+        emit dataChanged(index(0), index(m_Computers.count() - 1), { LastUsedRole, PictureRole, PictureEnabledRole });
+    }
+}
+
 void ComputerModel::deleteComputer(QString uuid)
 {
     for (int i = 0; i < m_Computers.count(); i++) {
@@ -149,6 +209,7 @@ void ComputerModel::deleteComputer(QString uuid)
             }
 
             m_ComputerManager->deleteHost(m_Computers[i]);
+            PcPreview::remove(uuid);
 
             // Remove the item from our model
             m_Computers.removeAt(i);

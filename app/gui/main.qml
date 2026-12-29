@@ -24,12 +24,7 @@ ApplicationWindow {
 
     // This function runs prior to creation of the initial StackView item
     function doEarlyInit() {
-        // Override the background color to Material 2 colors for Qt 6.5+
-        // in order to improve contrast between GFE's placeholder box art
-        // and the background of the app grid.
-        if (SystemProperties.usesMaterial3Theme) {
-            Material.background = "#303030"
-        }
+        Material.background = Theme.ink
 
         SdlGamepadKeyNavigation.enable()
     }
@@ -237,6 +232,14 @@ ApplicationWindow {
         SdlGamepadKeyNavigation.notifyWindowFocus(visible && active)
     }
 
+    // Goes from one stream directly to the next. This must be done here and not in StreamSegue,
+    // because whatever that creates is destroyed together with it.
+    function replaceStream(properties)
+    {
+        var component = Qt.createComponent("StreamSegue.qml")
+        stackView.replace(component, properties, StackView.Immediate)
+    }
+
     function navigateTo(url, objectType)
     {
         if (stackView.busy) {
@@ -259,6 +262,8 @@ ApplicationWindow {
 
     header: ToolBar {
         id: toolBar
+        Material.background: Theme.ink
+        Material.elevation: 0
         height: 60
         anchors.topMargin: 5
         anchors.bottomMargin: 5
@@ -267,11 +272,14 @@ ApplicationWindow {
             id: titleLabel
             visible: toolBar.width > 700
             anchors.fill: parent
+            // Leave room for the back button
+            anchors.leftMargin: stackView.depth > 1 ? 72 : 24
             text: stackView.currentItem.objectName
             textFormat: Text.PlainText
-            font.pointSize: 20
+            font.family: Theme.font
+            font.pixelSize: 24
             elide: Label.ElideRight
-            horizontalAlignment: Qt.AlignHCenter
+            horizontalAlignment: Qt.AlignLeft
             verticalAlignment: Qt.AlignVCenter
         }
 
@@ -298,9 +306,10 @@ ApplicationWindow {
             // we need to ensure the toolbar controls don't collide
             Label {
                 id: titleRowLabel
-                font.pointSize: titleLabel.font.pointSize
+                font: titleLabel.font
+                leftPadding: 14
                 elide: Label.ElideRight
-                horizontalAlignment: Qt.AlignHCenter
+                horizontalAlignment: Qt.AlignLeft
                 verticalAlignment: Qt.AlignVCenter
                 Layout.fillWidth: true
                 textFormat: Text.PlainText

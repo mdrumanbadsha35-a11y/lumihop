@@ -11,6 +11,8 @@
 #include "backend/nvcomputer.h"
 #include "settings/streamingpreferences.h"
 #include "input/input.h"
+#include "clipboardsync.h"
+#include "streammenu.h"
 #include "video/decoder.h"
 #include "audio/renderers/renderer.h"
 #include "video/overlaymanager.h"
@@ -129,6 +131,16 @@ public:
 
     void setShouldExit(bool quitHostApp = false);
 
+    void openStreamMenu();
+
+    // The PCs that the stream menu offers. Without this, it can't switch to another one.
+    Q_INVOKABLE void setComputerManager(ComputerManager* computerManager);
+
+    // After sessionFinished(), this returns the stream that the user picked in the stream menu,
+    // or null if this was the last one
+    Q_INVOKABLE Session* createNextSession();
+    Q_INVOKABLE QString getComputerName();
+
 signals:
     void stageStarting(QString stage);
 
@@ -146,6 +158,19 @@ signals:
 
 private:
     void exec();
+
+    void closeStreamMenu();
+
+    void refreshStreamMenu();
+
+    StreamMenu::Content getStreamMenuContent();
+
+    // Returns true if the event was for the stream menu
+    bool handleStreamMenuEvent(const SDL_Event& event);
+
+    void performStreamMenuAction(const StreamMenu::Result& result);
+
+    void leaveForNextStream(const QString& computerUuid);
 
     void handleConnectionTerminated(int errorCode);
 
@@ -227,6 +252,9 @@ private:
     void clSetAdaptiveTriggers(uint16_t controllerNumber, uint8_t eventFlags, uint8_t typeLeft, uint8_t typeRight, uint8_t *left, uint8_t *right);
 
     static
+    void clClipboardText(const char* text, uint32_t length);
+
+    static
     int arInit(int audioConfiguration,
                const POPUS_MULTISTREAM_CONFIGURATION opusConfig,
                void* arContext, int arFlags);
@@ -263,6 +291,15 @@ private:
     bool m_UnexpectedTermination;
     int m_TerminationErrorCode;
     SdlInputHandler* m_InputHandler;
+    ClipboardSync m_ClipboardSync;
+
+    StreamMenu m_StreamMenu;
+    bool m_StreamMenuHadCapture;
+    Uint32 m_StreamMenuRefreshTime;
+    bool m_PreviewCaptured;
+    ComputerManager* m_ComputerManager;
+    QString m_NextComputerUuid; // Empty if no stream follows this one
+    int m_FullBitrateKbps;
     int m_MouseEmulationRefCount;
     int m_FlushingWindowEventsRef;
     QStringList m_LaunchWarnings;
@@ -288,4 +325,7 @@ private:
     static CONNECTION_LISTENER_CALLBACKS k_ConnCallbacks;
     static Session* s_ActiveSession;
     static QSemaphore s_ActiveSessionSemaphore;
+
+    // Chosen in the stream menu. Applies to all streams until Moonlight exits.
+    static int s_Quality;
 };
